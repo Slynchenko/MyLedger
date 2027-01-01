@@ -69,6 +69,16 @@ h3{font:600 18px var(--serif);margin:22px 0 4px}
 label{display:block;font-size:13px;color:var(--dim);margin-top:12px;min-width:0}
 input,select,textarea{display:block;width:100%;min-width:0;font-size:16px;color:var(--ink);background:var(--card);border:0;border-radius:10px;padding:11px 12px;margin-top:4px;min-height:44px}
 textarea{min-height:110px;resize:vertical}
+#sheet{overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y}
+input[type=date]{-webkit-appearance:none;appearance:none;max-width:100%;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
+.two>*{min-width:0}
+.box{border:2px solid var(--ink);border-radius:16px;padding:2px 14px;margin-top:18px}
+.box h3{margin-top:12px}
+.box [data-act=addexp]{display:block;width:100%;background:var(--ink);color:var(--bg);font-weight:600;padding:12px}
+.task{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:13px 0;border-bottom:1px solid var(--line)}
+.task span:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.task.done span:last-child{text-decoration:line-through;color:var(--dim)}
 #sheet.tall{height:94%;max-height:94%;display:flex;flex-direction:column}
 #sheet.tall>*{flex:none}
 #sheet.tall label.grow{flex:1;display:flex;flex-direction:column;min-height:220px;padding-bottom:8px}
@@ -162,6 +172,7 @@ async function start(){
   }catch(e){console.warn(e)}
   clearTimeout(slow);
   store=localStore();store.listen(receive);
+  $('#note').textContent='';
   if(window.claude)$('#note').textContent='Saved on this device only. Export a backup often.';
 }
 
@@ -173,7 +184,7 @@ function body(p){
   if(p.type==='notes'){
     const q=s.q.toLowerCase();
     const found=list.filter(n=>(n.title+' '+n.text).toLowerCase().includes(q)).sort((a,b)=>b.updated-a.updated);
-    return found.map(n=>`<button class="row" data-act="open" data-id="${esc(n.id)}"><span class="main"><strong>${esc(n.title||'Untitled')}</strong><small>${esc(n.text)}</small></span></button>`).join('')||(list.length?'<div class="empty">Nothing matches your search.</div>':empty);
+    return found.map(n=>`<button class="row" data-act="open" data-id="${esc(n.id)}"><span class="main"><strong>${esc(n.title||n.text.split('\n')[0]||'Untitled')}</strong><small>${esc(n.text)}</small></span></button>`).join('')||(list.length?'<div class="empty">Nothing matches your search.</div>':empty);
   }
   if(p.type==='cars'||p.type==='houses'){
     const c=cfg.dealCur, sold=list.filter(d=>d.status==='Sold'), open=list.filter(d=>d.status!=='Sold');
@@ -214,7 +225,11 @@ function dots(){
 function go(i){current=i;$('#pager').scrollTo({left:i*$('#pager').clientWidth,behavior:'smooth'});dots()}
 
 /* ---------- sheets ---------- */
-let draft=null, mode='';
+let draft=null, mode='', tab='Info';
+function planEditor(){
+  mode='plan';
+  openSheet(`<div class="head"><h2>Edit plan</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><label class="grow">One task per line<textarea id="f-plan">${esc((draft.plan||[]).map(x=>x.text).join('\n'))}</textarea></label>`,true);
+}
 const field=(k,label,type='text',extra='')=>`<label>${label}<input id="f-${k}" data-f="${k}" type="${type==='num'?'text':type}" ${type==='num'?'inputmode="decimal"':''} value="${esc(draft[k])}" ${extra}></label>`;
 const select=(k,label,opts)=>`<label>${label}<select id="f-${k}" data-f="${k}">${opts.map(o=>`<option ${draft[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`;
 const area=(k,label,cls='')=>`<label class="${cls}">${label}<textarea id="f-${k}" data-f="${k}">${esc(draft[k])}</textarea></label>`;
@@ -228,10 +243,15 @@ function viewItem(id){
   const t=cfg.pages.find(x=>x.id===draft.pageId).type;
   const head=title=>`<div class="head"><h2>${esc(title)}</h2><button class="soft" data-act="close">Close</button><button class="soft main-btn" data-act="edit">Edit</button></div>`;
   const note=draft.text?`<div class="read">${esc(draft.text)}</div>`:'';
-  if(t==='notes')return openSheet(head(draft.title||'Untitled')+note,true);
+  if(t==='notes'){
+    mode='edit';
+    return openSheet(`<div class="head"><span style="flex:1"></span><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p><label class="grow"><textarea id="f-text" data-f="text" aria-label="Note" placeholder="Write here">${esc(draft.text)}</textarea></label><p><button class="soft danger" data-act="delete">Delete</button></p>`,true);
+  }
   if(t==='cars'||t==='houses'){
-    const c=cfg.dealCur;
-    openSheet(head(draft.title)+`<div class="stats" id="sum" style="border-top:0"></div><h3>Expenses</h3><div id="exp"></div>${expenseForm()}<h3>Details</h3>`+info([[t==='cars'?'Year, VIN, mileage':'Address, area',draft.detail],['Status',draft.status],['Purchase date',draft.buyDate],['Purchase price',money(num(draft.buyPrice),c)],['Sale price',num(draft.salePrice)?money(num(draft.salePrice),c):''],['Sale date',draft.saleDate]])+note);
+    const c=cfg.dealCur, plan=draft.plan||[], left=plan.filter(x=>!x.done).length;
+    const tabs=`<div class="bar" style="margin:12px 0 0">${['Info','Plan'].map(v=>`<button class="chip ${v===tab?'on':''}" data-act="tab" data-v="${v}">${v}${v==='Plan'&&left?' · '+left:''}</button>`).join('')}</div>`;
+    if(tab==='Plan')return openSheet(head(draft.title)+tabs+(plan.map((x,n)=>`<button class="task ${x.done?'done':''}" data-act="tick" data-i="${n}" aria-pressed="${!!x.done}"><span class="check ${x.done?'on':''}" style="display:grid;place-items:center">${x.done?'✓':''}</span><span>${esc(x.text)}</span></button>`).join('')||'<div class="empty">No tasks yet.<br>Tap “Edit” to write the plan.</div>'));
+    openSheet(head(draft.title)+tabs+info([[t==='cars'?'Year, VIN, mileage':'Address, area',draft.detail],['Status',draft.status],['Purchase date',draft.buyDate],['Purchase price',money(num(draft.buyPrice),c)],['Sale price',num(draft.salePrice)?money(num(draft.salePrice),c):''],['Sale date',draft.saleDate]])+note+`<div class="stats" id="sum" style="border-top:0;margin:8px 0 0"></div><div class="box"><h3>Add expense</h3>${expenseForm()}</div><h3>Expenses</h3><div id="exp"></div>`);
     return expenses();
   }
   const util=t==='utilities';
@@ -300,23 +320,25 @@ async function backup(){
 function twoTap(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again to delete';return false}
 
 document.addEventListener('click',e=>{
-  if(e.target.id==='veil')return closeSheet();
+  if(e.target.id==='veil'){if(mode==='view'||mode==='custom')closeSheet();return}
   if(e.target.id==='add'){
     const p=shown()[current]; if(!p)return customize();
-    mode='edit';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false};
+    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false};
     return editor();
   }
   const b=e.target.closest('[data-act]'); if(!b)return;
   const {act,id,i}=b.dataset;
   if(act==='go')go(+i);
   else if(act==='ui'){ui[b.dataset.p][b.dataset.k]=b.dataset.v;render()}
-  else if(act==='open')viewItem(id);
-  else if(act==='edit')editor();
+  else if(act==='open'){tab='Info';viewItem(id)}
+  else if(act==='tab'){tab=b.dataset.v;viewItem(draft.id)}
+  else if(act==='tick'){draft.plan[i].done=!draft.plan[i].done;saveItem({...draft,updated:Date.now()});viewItem(draft.id)}
+  else if(act==='edit'){const t=cfg.pages.find(x=>x.id===draft.pageId).type;if(tab==='Plan'&&(t==='cars'||t==='houses'))planEditor();else editor()}
   else if(act==='toggle'){saveItem({...items[draft.id],done:!draft.done,updated:Date.now()});viewItem(draft.id)}
   else if(act==='done')saveItem({...items[id],done:!items[id].done,updated:Date.now()});
   else if(act==='csv')csv(b.dataset.p);
   else if(act==='custom')customize();
-  else if(act==='close'){if(mode==='edit'&&items[draft.id])viewItem(draft.id);else closeSheet()}
+  else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
   else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
   else if(act==='rmexp'){
     if(mode==='view'&&!twoTap(b))return;
@@ -324,11 +346,17 @@ document.addEventListener('click',e=>{
     if(mode==='view')saveItem({...draft,updated:Date.now()});
   }
   else if(act==='save'){
+    if(mode==='plan'){
+      const old=[...(draft.plan||[])];
+      draft.plan=$('#f-plan').value.split('\n').map(x=>x.trim()).filter(Boolean).map(text=>{const k=old.findIndex(o=>o.text===text);return{text,done:k>=0?old.splice(k,1)[0].done:false}});
+      saveItem({...draft,updated:Date.now()});return viewItem(draft.id);
+    }
     const t=cfg.pages.find(x=>x.id===draft.pageId).type;
     if(t==='cars'||t==='houses')takeExpense();
     if(['cars','houses','maintenance'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
     if(t==='notes'&&!(draft.title+draft.text).trim()){$('#err').textContent='Write something first.';$('#sheet').scrollTop=0;return}
-    saveItem({...draft,updated:Date.now()});viewItem(draft.id);
+    saveItem({...draft,updated:Date.now()});
+    if(t==='notes')closeSheet();else{tab='Info';viewItem(draft.id)}
   }
   else if(act==='delete'){if(twoTap(b)){removeItem(draft.id);closeSheet()}}
   else if(act==='move'){const a=cfg.pages,j=+i+ +b.dataset.d;[a[+i],a[j]]=[a[j],a[+i]];saveCfg();customize()}
