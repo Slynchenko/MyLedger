@@ -69,6 +69,8 @@ h3{font:600 18px var(--serif);margin:22px 0 4px}
 label{display:block;font-size:13px;color:var(--dim);margin-top:12px;min-width:0}
 input,select,textarea{display:block;width:100%;min-width:0;font-size:16px;color:var(--ink);background:var(--card);border:0;border-radius:10px;padding:11px 12px;margin-top:4px;min-height:44px}
 textarea{min-height:110px;resize:vertical}
+label.tick{display:flex;align-items:center;gap:12px;margin:0;padding:11px 0;border-bottom:1px solid var(--line);color:var(--ink);font-size:16px}
+label.tick input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--ink)}
 #sheet{overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y}
 input[type=date]{-webkit-appearance:none;appearance:none;max-width:100%;text-align:left}
 input[type=date]::-webkit-date-and-time-value{text-align:left}
@@ -114,7 +116,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v??'').replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0};
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, repair, sell','car'],houses:['Houses','Buy, renovate, sell','house'],utilities:['Utilities','Bills and meter readings','bill'],maintenance:['Maintenance','Apartment and house care','task'],birthdays:['Birthdays','Never miss one','birthday']};
-const BEFORE={'On the day':0,'1 day before':1,'3 days before':3,'1 week before':7,'2 weeks before':14,'1 month before':30};
+const BEFORE={'On the day':0,'1 day before':1,'2 days before':2,'3 days before':3,'1 week before':7,'2 weeks before':14,'1 month before':30};
 const SERVICES=['Electricity','Water','Gas','Heating','Internet','Rent / HOA','Other'];
 const STATUS=['Bought','In repair','For sale','Sold'];
 const defaults=()=>({bd:true,dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
@@ -187,18 +189,24 @@ function nextBirthday(iso){
 }
 const inDays=n=>n===0?'Today':n===1?'Tomorrow':'in '+n+' days';
 const dayName=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'long'});
+const reminders=b=>(b.remind||[b.before||'1 day before']).filter(k=>k in BEFORE).sort((x,y)=>BEFORE[y]-BEFORE[x]);
+const trigger=k=>'TRIGGER:'+(BEFORE[k]?'-P'+BEFORE[k]+'D':'PT0M');
 function ics(list){
   const t=v=>String(v||'').replace(/\\/g,'\\\\').replace(/[;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
   const p=n=>String(n).padStart(2,'0');
   const stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
   const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//My Ledger//Birthdays//EN'];
   list.filter(b=>b.birth).forEach(b=>{
-    const d=nextBirthday(b.birth).date, days=BEFORE[b.before]||0, [h,m]=(b.time||'09:00').split(':');
-    out.push('BEGIN:VEVENT','UID:'+b.id+'@myledger','DTSTAMP:'+stamp,
-      'DTSTART:'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'T'+h+m+'00','DURATION:PT15M',
-      'RRULE:FREQ=YEARLY'+(b.birth.endsWith('-02-29')?';BYMONTH=2;BYMONTHDAY=-1':''),
-      'SUMMARY:'+t('Birthday: '+b.title),'DESCRIPTION:'+t(b.text),
-      'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t('Birthday: '+b.title),'TRIGGER:'+(days?'-P'+days+'D':'PT0M'),'END:VALARM','END:VEVENT');
+    const d=nextBirthday(b.birth).date, [h,m]=(b.time||'09:00').split(':'), all=reminders(b);
+    // iPhone Calendar shows two alerts per event, so extra reminders go into a second event
+    for(let n=0;n<all.length;n+=2){
+      out.push('BEGIN:VEVENT','UID:'+b.id+(n?'-'+n:'')+'@myledger','DTSTAMP:'+stamp,
+        'DTSTART:'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'T'+h+m+'00','DURATION:PT15M',
+        'RRULE:FREQ=YEARLY'+(b.birth.endsWith('-02-29')?';BYMONTH=2;BYMONTHDAY=-1':''),
+        'SUMMARY:'+t('Birthday: '+b.title),'DESCRIPTION:'+t(b.text));
+      all.slice(n,n+2).forEach(k=>out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t('Birthday: '+b.title),trigger(k),'END:VALARM'));
+      out.push('END:VEVENT');
+    }
   });
   out.push('END:VCALENDAR');
   return out.join('\r\n');
@@ -289,7 +297,7 @@ function viewItem(id){
   }
   if(t==='birthdays'){
     const n=nextBirthday(draft.birth);
-    return openSheet(head(draft.title)+info([['Date of birth',draft.birth],['Next birthday',dayName(n.date)+', '+inDays(n.days).toLowerCase()],['Turns',String(n.age)],['Remind me',draft.before],['At',draft.time]])+note+`<p><button class="soft main-btn" data-act="cal">Add to Calendar</button></p><p style="color:var(--dim);font-size:14px">The iPhone Calendar sends the notification. Add it again after you change the date or reminder.</p><p id="err" class="danger" role="alert"></p>`);
+    return openSheet(head(draft.title)+info([['Date of birth',draft.birth],['Next birthday',dayName(n.date)+', '+inDays(n.days).toLowerCase()],['Turns',String(n.age)],['Remind me',reminders(draft).reverse().join(', ')],['At',draft.time]])+note+`<p><button class="soft main-btn" data-act="cal">Add to Calendar</button></p><p style="color:var(--dim);font-size:14px">In the menu choose Mail, send the file to yourself, open it and tap Add All. Add it again after you change the date or reminder.</p><p id="err" class="danger" role="alert"></p>`);
   }
   const util=t==='utilities';
   openSheet(head(util?draft.service:draft.title)+info([['Property',draft.property],[util?'Billing date':'Date',draft.date],[util?'Amount':'Cost',money(num(draft.amount),cfg.billCur)],['Meter reading',util?draft.reading:''],['Status',util?(draft.done?'Paid':'Unpaid'):(draft.done?'Done':'Planned')]])+note+`<p><button class="soft" data-act="toggle">${util?(draft.done?'Mark as unpaid':'Mark as paid'):(draft.done?'Mark as planned':'Mark as done')}</button></p>`);
@@ -305,7 +313,7 @@ function editor(){
     +(items[draft.id]?'':`<h3>Expenses</h3><div id="exp"></div>${expenseForm()}`)
     +`<h3>Sale</h3><div class="two">${field('salePrice',`Sale price, ${c}`,'num')}${field('saleDate','Sale date','date')}</div><div class="stats" id="sum" style="margin-top:16px"></div>`+area('text','Notes');
   }else if(t==='utilities')f=field('property','Property','text','placeholder="Apartment on Main St"')+select('service','Service',SERVICES)+`<div class="two">${field('date','Billing date','date')}${field('amount',`Amount, ${cfg.billCur}`,'num')}</div>`+field('reading','Meter reading','num')+area('text','Notes');
-  else if(t==='birthdays')f=field('title','Name')+field('birth','Date of birth','date')+`<div class="two">${select('before','Remind me',Object.keys(BEFORE))}${field('time','At','time')}</div>`+area('text','Notes');
+  else if(t==='birthdays')f=field('title','Name')+field('birth','Date of birth','date')+`<h3>Remind me</h3>${Object.keys(BEFORE).map(k=>`<label class="tick"><input type="checkbox" data-rem="${k}" ${reminders(draft).includes(k)?'checked':''}>${k}</label>`).join('')}`+field('time','At','time')+area('text','Notes');
   else f=field('title','Task','text','placeholder="Boiler service"')+field('property','Property')+`<div class="two">${field('date','Date','date')}${field('amount',`Cost, ${cfg.billCur}`,'num')}</div>`+area('text','Notes');
   openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`,t==='notes');
   if(t==='cars'||t==='houses')expenses();
@@ -361,7 +369,7 @@ document.addEventListener('click',e=>{
   if(e.target.id==='veil'){if(mode==='view'||mode==='custom')closeSheet();return}
   if(e.target.id==='add'){
     const p=shown()[current]; if(!p)return customize();
-    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false,birth:'',before:'1 day before',time:'09:00'};
+    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false,birth:'',remind:['1 day before'],time:'09:00'};
     return editor();
   }
   const b=e.target.closest('[data-act]'); if(!b)return;
@@ -392,6 +400,7 @@ document.addEventListener('click',e=>{
     }
     const t=cfg.pages.find(x=>x.id===draft.pageId).type;
     if(t==='cars'||t==='houses')takeExpense();
+    if(t==='birthdays'&&!reminders(draft).length){$('#err').textContent='Choose at least one reminder.';$('#sheet').scrollTop=0;return}
     if(t==='birthdays'&&!draft.birth){$('#err').textContent='Enter the date of birth.';$('#sheet').scrollTop=0;return}
     if(['cars','houses','maintenance','birthdays'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
     if(t==='notes'&&!(draft.title+draft.text).trim()){$('#err').textContent='Write something first.';$('#sheet').scrollTop=0;return}
@@ -408,6 +417,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset.f&&draft){draft[t.dataset.f]=t.value;sum()}
+  if(t.dataset.rem&&draft){const set=new Set(reminders(draft));t.checked?set.add(t.dataset.rem):set.delete(t.dataset.rem);draft.remind=[...set]}
   if(t.dataset.q){ui[t.dataset.q].q=t.value;render()}
 });
 document.addEventListener('change',async e=>{
