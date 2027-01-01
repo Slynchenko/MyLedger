@@ -113,10 +113,11 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v??'').replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0};
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, repair, sell','car'],houses:['Houses','Buy, renovate, sell','house'],utilities:['Utilities','Bills and meter readings','bill'],maintenance:['Maintenance','Apartment and house care','task']};
+const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, repair, sell','car'],houses:['Houses','Buy, renovate, sell','house'],utilities:['Utilities','Bills and meter readings','bill'],maintenance:['Maintenance','Apartment and house care','task'],birthdays:['Birthdays','Never miss one','birthday']};
+const BEFORE={'On the day':0,'1 day before':1,'3 days before':3,'1 week before':7,'2 weeks before':14,'1 month before':30};
 const SERVICES=['Electricity','Water','Gas','Heating','Internet','Rent / HOA','Other'];
 const STATUS=['Bought','In repair','For sale','Sold'];
-const defaults=()=>({dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
+const defaults=()=>({bd:true,dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
 let cfg=defaults(), items={}, current=0, ui={}, store=null, downloads=null, ready=false;
 
 const money=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c,maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
@@ -149,6 +150,7 @@ const saveCfg=()=>{persist('_config',JSON.parse(JSON.stringify(cfg)));render()};
 function receive(all){
   const {_config,...rest}=all;
   cfg=_config?JSON.parse(JSON.stringify(_config)):defaults();
+  if(!cfg.bd){cfg.bd=true;cfg.pages.push({id:'birthdays',type:'birthdays',title:'Birthdays',subtitle:TYPES.birthdays[1],hidden:false})}
   items=JSON.parse(JSON.stringify(rest));
   ready=true;$('#add').disabled=false;render();
 }
@@ -176,6 +178,32 @@ async function start(){
   if(window.claude)$('#note').textContent='Saved on this device only. Export a backup often.';
 }
 
+/* ---------- birthdays ---------- */
+function nextBirthday(iso){
+  const [y,m,d]=iso.split('-').map(Number), now=new Date(), t=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const on=yr=>new Date(yr,m-1,Math.min(d,new Date(yr,m,0).getDate()));
+  let n=on(t.getFullYear()); if(n<t)n=on(t.getFullYear()+1);
+  return{date:n,days:Math.round((n-t)/864e5),age:n.getFullYear()-y};
+}
+const inDays=n=>n===0?'Today':n===1?'Tomorrow':'in '+n+' days';
+const dayName=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'long'});
+function ics(list){
+  const t=v=>String(v||'').replace(/\\/g,'\\\\').replace(/[;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
+  const p=n=>String(n).padStart(2,'0');
+  const stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
+  const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//My Ledger//Birthdays//EN'];
+  list.filter(b=>b.birth).forEach(b=>{
+    const d=nextBirthday(b.birth).date, days=BEFORE[b.before]||0, [h,m]=(b.time||'09:00').split(':');
+    out.push('BEGIN:VEVENT','UID:'+b.id+'@myledger','DTSTAMP:'+stamp,
+      'DTSTART:'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'T'+h+m+'00','DURATION:PT15M',
+      'RRULE:FREQ=YEARLY'+(b.birth.endsWith('-02-29')?';BYMONTH=2;BYMONTHDAY=-1':''),
+      'SUMMARY:'+t('Birthday: '+b.title),'DESCRIPTION:'+t(b.text),
+      'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t('Birthday: '+b.title),'TRIGGER:'+(days?'-P'+days+'D':'PT0M'),'END:VALARM','END:VEVENT');
+  });
+  out.push('END:VCALENDAR');
+  return out.join('\r\n');
+}
+
 /* ---------- pages ---------- */
 function body(p){
   const s=ui[p.id]||(ui[p.id]={filter:'All',view:'List',q:''});
@@ -195,6 +223,11 @@ function body(p){
     if(s.view==='Table')return h+`<div class="scroll"><table><tr><th>Name</th><th>Status</th><th>Bought for</th><th>Expenses</th><th>Total</th><th>Sold for</th><th>Profit</th></tr>${found.map(d=>`<tr><td><button data-act="open" data-id="${esc(d.id)}">${esc(d.title)}</button></td><td>${esc(d.status)}</td><td>${esc(money(num(d.buyPrice),c))}</td><td>${esc(money(spent(d),c))}</td><td>${esc(money(invested(d),c))}</td><td>${d.status==='Sold'?esc(money(num(d.salePrice),c)):'—'}</td><td>${d.status==='Sold'?signed(profit(d),c):'—'}</td></tr>`).join('')}</table></div>
     <p><button class="soft" data-act="csv" data-p="${esc(p.id)}">Export CSV</button></p>`;
     return h+found.map(d=>`<button class="row" data-act="open" data-id="${esc(d.id)}"><span class="main"><strong>${esc(d.title)}</strong><small>${esc([d.status,d.detail].filter(Boolean).join(' · '))}</small></span><span class="amt">${d.status==='Sold'?signed(profit(d),c):esc(money(invested(d),c))}<small>${d.status==='Sold'?'profit':'invested'}</small></span></button>`).join('');
+  }
+  if(p.type==='birthdays'){
+    const found=list.filter(b=>b.birth).map(b=>({b,n:nextBirthday(b.birth)})).sort((a,b)=>a.n.days-b.n.days);
+    if(!found.length)return empty;
+    return found.map(({b,n})=>`<button class="row" data-act="open" data-id="${esc(b.id)}"><span class="main"><strong>${esc(b.title)}</strong><small>${esc(dayName(n.date)+' · turns '+n.age)}</small></span><span class="amt">${inDays(n.days)}</span></button>`).join('')+`<p><button class="soft" data-act="cal" data-p="${esc(p.id)}">Add all to Calendar</button></p>`;
   }
   const c=cfg.billCur, util=p.type==='utilities';
   const found=list.filter(i=>s.filter==='All'||(s.filter==='Done'?i.done:!i.done)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
@@ -254,6 +287,10 @@ function viewItem(id){
     openSheet(head(draft.title)+tabs+info([[t==='cars'?'Year, VIN, mileage':'Address, area',draft.detail],['Status',draft.status],['Purchase date',draft.buyDate],['Purchase price',money(num(draft.buyPrice),c)],['Sale price',num(draft.salePrice)?money(num(draft.salePrice),c):''],['Sale date',draft.saleDate]])+note+`<div class="stats" id="sum" style="border-top:0;margin:8px 0 0"></div><div class="box"><h3>Add expense</h3>${expenseForm()}</div><h3>Expenses</h3><div id="exp"></div>`);
     return expenses();
   }
+  if(t==='birthdays'){
+    const n=nextBirthday(draft.birth);
+    return openSheet(head(draft.title)+info([['Date of birth',draft.birth],['Next birthday',dayName(n.date)+', '+inDays(n.days).toLowerCase()],['Turns',String(n.age)],['Remind me',draft.before],['At',draft.time]])+note+`<p><button class="soft main-btn" data-act="cal">Add to Calendar</button></p><p style="color:var(--dim);font-size:14px">The iPhone Calendar sends the notification. Add it again after you change the date or reminder.</p><p id="err" class="danger" role="alert"></p>`);
+  }
   const util=t==='utilities';
   openSheet(head(util?draft.service:draft.title)+info([['Property',draft.property],[util?'Billing date':'Date',draft.date],[util?'Amount':'Cost',money(num(draft.amount),cfg.billCur)],['Meter reading',util?draft.reading:''],['Status',util?(draft.done?'Paid':'Unpaid'):(draft.done?'Done':'Planned')]])+note+`<p><button class="soft" data-act="toggle">${util?(draft.done?'Mark as unpaid':'Mark as paid'):(draft.done?'Mark as planned':'Mark as done')}</button></p>`);
 }
@@ -268,6 +305,7 @@ function editor(){
     +(items[draft.id]?'':`<h3>Expenses</h3><div id="exp"></div>${expenseForm()}`)
     +`<h3>Sale</h3><div class="two">${field('salePrice',`Sale price, ${c}`,'num')}${field('saleDate','Sale date','date')}</div><div class="stats" id="sum" style="margin-top:16px"></div>`+area('text','Notes');
   }else if(t==='utilities')f=field('property','Property','text','placeholder="Apartment on Main St"')+select('service','Service',SERVICES)+`<div class="two">${field('date','Billing date','date')}${field('amount',`Amount, ${cfg.billCur}`,'num')}</div>`+field('reading','Meter reading','num')+area('text','Notes');
+  else if(t==='birthdays')f=field('title','Name')+field('birth','Date of birth','date')+`<div class="two">${select('before','Remind me',Object.keys(BEFORE))}${field('time','At','time')}</div>`+area('text','Notes');
   else f=field('title','Task','text','placeholder="Boiler service"')+field('property','Property')+`<div class="two">${field('date','Date','date')}${field('amount',`Cost, ${cfg.billCur}`,'num')}</div>`+area('text','Notes');
   openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`,t==='notes');
   if(t==='cars'||t==='houses')expenses();
@@ -298,7 +336,7 @@ async function save(filename,data){
   try{
     if(downloads){await downloads.save({filename,data});return true}
     if(window.claude)throw 0;
-    const file=new File([data],filename,{type:filename.endsWith('.csv')?'text/csv':'text/plain'});
+    const file=new File([data],filename,{type:filename.endsWith('.csv')?'text/csv':filename.endsWith('.ics')?'text/calendar':'text/plain'});
     if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
     else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=filename;a.click()}
     return true;
@@ -323,7 +361,7 @@ document.addEventListener('click',e=>{
   if(e.target.id==='veil'){if(mode==='view'||mode==='custom')closeSheet();return}
   if(e.target.id==='add'){
     const p=shown()[current]; if(!p)return customize();
-    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false};
+    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false,birth:'',before:'1 day before',time:'09:00'};
     return editor();
   }
   const b=e.target.closest('[data-act]'); if(!b)return;
@@ -337,6 +375,7 @@ document.addEventListener('click',e=>{
   else if(act==='toggle'){saveItem({...items[draft.id],done:!draft.done,updated:Date.now()});viewItem(draft.id)}
   else if(act==='done')saveItem({...items[id],done:!items[id].done,updated:Date.now()});
   else if(act==='csv')csv(b.dataset.p);
+  else if(act==='cal')save('birthdays.ics',ics(b.dataset.p?ofPage(b.dataset.p):[draft]));
   else if(act==='custom')customize();
   else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
   else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
@@ -353,7 +392,8 @@ document.addEventListener('click',e=>{
     }
     const t=cfg.pages.find(x=>x.id===draft.pageId).type;
     if(t==='cars'||t==='houses')takeExpense();
-    if(['cars','houses','maintenance'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
+    if(t==='birthdays'&&!draft.birth){$('#err').textContent='Enter the date of birth.';$('#sheet').scrollTop=0;return}
+    if(['cars','houses','maintenance','birthdays'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
     if(t==='notes'&&!(draft.title+draft.text).trim()){$('#err').textContent='Write something first.';$('#sheet').scrollTop=0;return}
     saveItem({...draft,updated:Date.now()});
     if(t==='notes')closeSheet();else{tab='Info';viewItem(draft.id)}
