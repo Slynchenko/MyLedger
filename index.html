@@ -69,6 +69,12 @@ h3{font:600 18px var(--serif);margin:22px 0 4px}
 label{display:block;font-size:13px;color:var(--dim);margin-top:12px;min-width:0}
 input,select,textarea{display:block;width:100%;min-width:0;font-size:16px;color:var(--ink);background:var(--card);border:0;border-radius:10px;padding:11px 12px;margin-top:4px;min-height:44px}
 textarea{min-height:110px;resize:vertical}
+.attach{background:var(--card);border-radius:14px;padding:12px 14px;margin-top:14px}
+.attach input{background:var(--sheet)}
+.attach .bar{margin:8px 0 0}
+.attach .chip{background:var(--sheet)}
+.preview img{display:block;max-height:220px;border-radius:10px;margin:8px 0}
+.preview small{color:var(--dim);overflow-wrap:anywhere}
 label.tick{display:flex;align-items:center;gap:12px;margin:0;padding:11px 0;border-bottom:1px solid var(--line);color:var(--ink);font-size:16px}
 label.tick input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--ink)}
 #sheet{overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y}
@@ -115,11 +121,11 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v??'').replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0};
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, repair, sell','car'],houses:['Houses','Buy, renovate, sell','house'],utilities:['Utilities','Bills and meter readings','bill'],maintenance:['Maintenance','Apartment and house care','task'],birthdays:['Birthdays','Never miss one','birthday']};
+const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, repair, sell','car'],houses:['Houses','Buy, renovate, sell','house'],utilities:['Utilities','Apartments by month','apartment'],maintenance:['Maintenance','Apartment and house care','task'],birthdays:['Birthdays','Never miss one','birthday'],debts:['Debts','What is left to pay','debt']};
 const BEFORE={'On the day':0,'1 day before':1,'2 days before':2,'3 days before':3,'1 week before':7,'2 weeks before':14,'1 month before':30};
 const SERVICES=['Electricity','Water','Gas','Heating','Internet','Rent / HOA','Other'];
 const STATUS=['Bought','In repair','For sale','Sold'];
-const defaults=()=>({bd:true,rate:45.22,dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
+const defaults=()=>({bd:true,dp:true,rate:45.22,dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
 let cfg=defaults(), items={}, current=0, ui={}, store=null, downloads=null, ready=false;
 
 const money=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c,currencyDisplay:'narrowSymbol',maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
@@ -163,7 +169,9 @@ function receive(all){
   if(!cfg.bd){cfg.bd=true;cfg.pages.push({id:'birthdays',type:'birthdays',title:'Birthdays',subtitle:TYPES.birthdays[1],hidden:false})}
   items=JSON.parse(JSON.stringify(rest));
   cfg.rate||=45.22;
-  ready=true;$('#add').disabled=false;render();
+  if(!cfg.dp){cfg.dp=true;cfg.pages.push({id:'debts',type:'debts',title:'Debts',subtitle:TYPES.debts[1],hidden:false})}
+  cfg.pages.forEach(p=>{if(p.type==='utilities'&&p.subtitle==='Bills and meter readings')p.subtitle=TYPES.utilities[1]});
+  ready=true;$('#add').disabled=false;migrate();render();
 }
 async function start(){
   render();
@@ -222,6 +230,106 @@ function ics(list){
   return out.join('\r\n');
 }
 
+/* ---------- attachments (kept on this device) ---------- */
+let idb=null;
+const fileDB=()=>idb||=new Promise((ok,no)=>{const r=indexedDB.open('ledger-files',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>{idb=null;no(r.error)}});
+async function fileTx(mode,fn){const db=await fileDB();return new Promise((ok,no)=>{const t=db.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+const getFile=id=>fileTx('readonly',o=>o.get(id)).catch(()=>null);
+const putFile=(id,blob)=>fileTx('readwrite',o=>o.put(blob,id));
+const dropFile=id=>fileTx('readwrite',o=>o.delete(id)).catch(()=>{});
+const refs=i=>Object.values(i.months||{}).flatMap(m=>[m.receipt,m.slip]).filter(Boolean);
+async function shrink(file){
+  if(!file.type.startsWith('image/'))return file;
+  try{
+    const img=await createImageBitmap(file), k=Math.min(1,1800/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    return await new Promise(ok=>c.toBlob(b=>ok(b||file),'image/jpeg',.82));
+  }catch{return file}
+}
+const toData=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
+function fromData(url){
+  const [head,body]=url.split(','), bin=atob(body), a=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
+  return new Blob([a],{type:head.slice(5).split(';')[0]});
+}
+
+/* ---------- utilities ---------- */
+const METERS=[['el','Electricity'],['cold','Cold water'],['hot','Hot water'],['gas','Gas'],['heat','Heating']];
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+let year=+today().slice(0,4), month=null;
+const isApt=i=>cfg.pages.find(p=>p.id===i.pageId)?.type==='utilities';
+const monthList=a=>Object.entries(a.months||{});
+// bills saved by the earlier version become months of an apartment
+function migrate(){
+  const old=Object.values(items).filter(i=>isApt(i)&&!i.months&&i.service);
+  if(!old.length)return;
+  const touched=new Set();
+  old.forEach(o=>{
+    const name=(o.property||'').trim()||'Apartment';
+    const apt=Object.values(items).find(i=>i.pageId===o.pageId&&i.months&&i.title===name)||(items['apt-'+o.id]={id:'apt-'+o.id,pageId:o.pageId,title:name,detail:'',months:{},updated:Date.now()});
+    const key=String(o.date||today()).slice(0,7), m=apt.months[key]||={readings:{},date:o.date,amount:0,paid:true,note:''};
+    m.amount=num(m.amount)+num(o.amount);m.paid=m.paid&&!!o.done;
+    m.note=[m.note,`${o.service}: ${num(o.amount)}${o.reading?', meter '+o.reading:''}${o.text?' ('+o.text+')':''}`].filter(Boolean).join('\n');
+    touched.add(apt.id);
+  });
+  touched.forEach(id=>persist(id,JSON.parse(JSON.stringify(items[id]))));
+  old.forEach(o=>{delete items[o.id];persist(o.id,null)});
+}
+function monthRows(){
+  const c=cfg.billCur;
+  $('#months').innerHTML=MONTHS.map((name,n)=>{
+    const k=year+'-'+String(n+1).padStart(2,'0'), m=draft.months[k], clips=m?[m.receipt,m.slip].filter(Boolean).length:0;
+    return `<button class="row" data-act="month" data-k="${k}"><span class="main"><strong>${name}</strong><small>${m?esc([m.paid?'✓ Paid':'Not paid',m.date,clips?'📎 '+clips:''].filter(Boolean).join(' · ')):'Nothing entered'}</small></span><span class="amt">${m&&num(m.amount)?esc(money(num(m.amount),c)):''}</span></button>`;
+  }).join('');
+  $('#year').textContent=year;
+}
+let pend={}, cache={};
+const slot=(k,label)=>{
+  const f=month.data[k];
+  return `<div class="attach"><b>${label}</b>${f?`<div id="prev-${k}" class="preview"><small>${esc(f.name)}</small></div><div class="bar"><button class="chip" data-act="openfile" data-s="${k}">Open</button><button class="chip danger" data-act="rmfile" data-s="${k}">Remove</button></div>`:''}<label>${f?'Replace':'Attach'} (photo or PDF)<input type="file" accept="image/*,application/pdf" data-slot="${k}"></label></div>`;
+};
+async function previews(){
+  for(const k of ['receipt','slip']){
+    const f=month?.data[k]; if(!f)continue;
+    const blob=pend[f.id]||await getFile(f.id), box=$('#prev-'+k); if(!box)continue;
+    if(!blob){box.innerHTML='<small>This file is stored on another device.</small>';continue}
+    cache[f.id]=blob;
+    if(blob.type.startsWith('image/')){const img=new Image();img.src=URL.createObjectURL(blob);img.alt=f.name;box.prepend(img)}
+  }
+}
+const slots=()=>{$('#slots').innerHTML=slot('receipt','Receipt')+slot('slip','Payment slip');previews()};
+function openMonth(k){
+  mode='month';pend={};cache={};
+  const m=JSON.parse(JSON.stringify(draft.months[k]||{readings:{},date:today(),amount:'',paid:false,note:''}));
+  month={key:k,data:m,busy:0};
+  const [y,n]=k.split('-'), before=Object.keys(draft.months).filter(x=>x<k).sort().pop(), prev=before?draft.months[before].readings||{}:{};
+  openSheet(`<div class="head"><h2>${MONTHS[n-1]} ${y}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>
+  <h3>Meter readings</h3><div class="two">${METERS.map(([key,l])=>`<label>${l}<input inputmode="decimal" data-read="${key}" value="${esc(m.readings?.[key])}" placeholder="${prev[key]?'was '+esc(prev[key]):''}"></label>`).join('')}</div>
+  <div class="two"><label>Date<input type="date" data-m="date" value="${esc(m.date)}"></label><label>Amount, ${cfg.billCur}<input inputmode="decimal" data-m="amount" value="${esc(m.amount)}"></label></div>
+  <label class="tick"><input type="checkbox" data-m="paid" ${m.paid?'checked':''}>Paid</label>
+  <div id="slots"></div><label>Notes<textarea data-m="note">${esc(m.note)}</textarea></label>`,true);
+  slots();
+}
+async function saveMonth(){
+  if(month.busy){$('#err').textContent='The file is still being prepared. Tap Save again.';return}
+  const old=draft.months[month.key]||{}, data=month.data;
+  try{for(const k of ['receipt','slip'])if(data[k]&&pend[data[k].id])await putFile(data[k].id,pend[data[k].id])}
+  catch{$('#err').textContent='The file could not be stored. Free some space and try again.';$('#sheet').scrollTop=0;return}
+  for(const k of ['receipt','slip'])if(old[k]&&old[k].id!==data[k]?.id)dropFile(old[k].id);
+  navigator.storage?.persist?.();
+  draft.months[month.key]=data;saveItem({...draft,updated:Date.now()});viewItem(draft.id);
+}
+
+/* ---------- debts ---------- */
+const paidSum=d=>(d.payments||[]).reduce((t,p)=>t+num(p.amount),0);
+const leftSum=d=>num(d.initial)-paidSum(d);
+let payIndex=0;
+function editPayment(i){
+  mode='pay';payIndex=i;const p=draft.payments[i];
+  openSheet(`<div class="head"><h2>Payment</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><label>Amount, ${esc(draft.cur)}<input id="p-amt" inputmode="decimal" value="${esc(p.amount)}"></label><label>Date<input id="p-date" type="date" value="${esc(p.date)}"></label><label>Note<input id="p-note" value="${esc(p.note)}"></label>`);
+}
+
 /* ---------- pages ---------- */
 function body(p){
   const s=ui[p.id]||(ui[p.id]={filter:'All',view:'List',q:''});
@@ -247,7 +355,18 @@ function body(p){
     if(!found.length)return empty;
     return found.map(({b,n})=>`<button class="row" data-act="open" data-id="${esc(b.id)}"><span class="main"><strong>${esc(b.title)}</strong><small>${esc(dayName(n.date)+' · turns '+n.age)}</small></span><span class="amt">${inDays(n.days)}</span></button>`).join('')+`<p><button class="soft" data-act="cal" data-p="${esc(p.id)}">Add all to Calendar</button></p>`;
   }
-  const c=cfg.billCur, util=p.type==='utilities';
+  if(p.type==='utilities'){
+    const now=today().slice(0,7), all=list.flatMap(monthList);
+    const unpaid=all.filter(([,m])=>!m.paid).reduce((t,[,m])=>t+num(m.amount),0), cur=all.filter(([k])=>k===now).reduce((t,[,m])=>t+num(m.amount),0);
+    if(!list.length)return empty;
+    return `<div class="stats">${stat('Unpaid',esc(money(unpaid,cfg.billCur)))}${stat('This month',esc(money(cur,cfg.billCur)))}</div>`+list.slice().sort((a,b)=>String(a.title).localeCompare(b.title)).map(a=>{const m=a.months?.[now];return `<button class="row" data-act="open" data-id="${esc(a.id)}"><span class="main"><strong>${esc(a.title)}</strong><small>${esc(a.detail||'')}</small></span><span class="amt">${m&&num(m.amount)?esc(money(num(m.amount),cfg.billCur)):'—'}<small>${MONTHS[+now.slice(5)-1]}</small></span></button>`}).join('');
+  }
+  if(p.type==='debts'){
+    if(!list.length)return empty;
+    const sums=new Map();list.forEach(d=>sums.set(d.cur,(sums.get(d.cur)||0)+Math.max(0,leftSum(d))));
+    return `<div class="stats">${[...sums].map(([k,v])=>stat('Left to pay, '+esc(k),esc(money(v,k)))).join('')}</div>`+list.slice().sort((a,b)=>b.updated-a.updated).map(d=>`<button class="row" data-act="open" data-id="${esc(d.id)}"><span class="main"><strong>${esc(d.title)}</strong><small>${esc('Paid '+money(paidSum(d),d.cur)+' of '+money(num(d.initial),d.cur))}</small></span><span class="amt">${esc(money(Math.max(0,leftSum(d)),d.cur))}<small>${leftSum(d)<=0?'closed':'left'}</small></span></button>`).join('');
+  }
+  const c=cfg.billCur, util=false;
   const found=list.filter(i=>s.filter==='All'||(s.filter==='Done'?i.done:!i.done)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const openSum=list.filter(i=>!i.done).reduce((t,i)=>t+num(i.amount),0), month=today().slice(0,util?7:4);
   const periodSum=list.filter(i=>String(i.date).startsWith(month)).reduce((t,i)=>t+num(i.amount),0);
@@ -313,7 +432,16 @@ function viewItem(id){
     const n=nextBirthday(draft.birth);
     return openSheet(head(draft.title)+info([['Date of birth',draft.birth],['Next birthday',dayName(n.date)+', '+inDays(n.days).toLowerCase()],['Turns',String(n.age)],['Remind me',reminders(draft).reverse().join(', ')],['At',draft.time]])+note+`<p><button class="soft main-btn" data-act="cal">Add to Calendar</button></p><p style="color:var(--dim);font-size:14px">In the menu choose Mail, send the file to yourself, open it and tap Add All. Add it again after you change the date or reminder.</p><p id="err" class="danger" role="alert"></p>`);
   }
-  const util=t==='utilities';
+  if(t==='utilities'){
+    draft.months||={};
+    openSheet(head(draft.title)+(draft.detail?`<p class="sub" style="margin:10px 0 0">${esc(draft.detail)}</p>`:'')+`<div class="bar" style="align-items:center;justify-content:center;gap:18px;margin:14px 0"><button class="soft" data-act="year" data-d="-1" aria-label="Previous year">‹</button><b id="year"></b><button class="soft" data-act="year" data-d="1" aria-label="Next year">›</button></div><div id="months"></div>`,true);
+    return monthRows();
+  }
+  if(t==='debts'){
+    const c=draft.cur, pays=draft.payments||=[];
+    return openSheet(head(draft.title)+`<div class="stats" style="border-top:0">${stat('Initial debt',esc(money(num(draft.initial),c)))}${stat('Paid',esc(money(paidSum(draft),c)))}${stat('Left',esc(money(leftSum(draft),c)))}</div>${note}<div class="box"><h3>Add payment</h3><div class="two"><label>Amount, ${esc(c)}<input id="y-amt" inputmode="decimal"></label><label>Date<input id="y-date" type="date" value="${today()}"></label></div><label>Note<input id="y-note"></label><p><button class="soft main-btn" data-act="addpay" style="width:100%">Add payment</button></p></div><h3>Payments</h3>`+(pays.map((p,n)=>`<div class="line"><button style="flex:1;min-width:0;text-align:left;overflow-wrap:anywhere" data-act="editpay" data-i="${n}">${esc(p.date)}<small style="display:block;color:var(--dim)">${esc(p.note)}</small></button><b>${esc(money(num(p.amount),c))}</b><button class="danger" data-act="rmpay" data-i="${n}" aria-label="Remove payment">✕</button></div>`).join('')||'<small style="color:var(--dim)">No payments yet.</small>'),true);
+  }
+  const util=false;
   openSheet(head(util?draft.service:draft.title)+info([['Property',draft.property],[util?'Billing date':'Date',draft.date],[util?'Amount':'Cost',money(num(draft.amount),cfg.billCur)],['Meter reading',util?draft.reading:''],['Status',util?(draft.done?'Paid':'Unpaid'):(draft.done?'Done':'Planned')]])+note+`<p><button class="soft" data-act="toggle">${util?(draft.done?'Mark as unpaid':'Mark as paid'):(draft.done?'Mark as planned':'Mark as done')}</button></p>`);
 }
 function editor(){
@@ -326,7 +454,8 @@ function editor(){
     +`<div class="two">${select('status','Status',STATUS)}${field('buyDate','Purchase date','date')}</div>`+field('buyPrice',`Purchase price, ${c}`,'num')
     +(items[draft.id]?'':`<h3>Expenses</h3><div id="exp"></div>${expenseForm()}`)
     +`<h3>Sale</h3><div class="two">${field('salePrice',`Sale price, ${c}`,'num')}${field('saleDate','Sale date','date')}</div><div class="stats" id="sum" style="margin-top:16px"></div>`+area('text','Notes');
-  }else if(t==='utilities')f=field('property','Property','text','placeholder="Apartment on Main St"')+select('service','Service',SERVICES)+`<div class="two">${field('date','Billing date','date')}${field('amount',`Amount, ${cfg.billCur}`,'num')}</div>`+field('reading','Meter reading','num')+area('text','Notes');
+  }else if(t==='utilities')f=field('title','Apartment name','text','placeholder="Apartment on Main St"')+field('detail','Address');
+  else if(t==='debts')f=field('title','Name','text','placeholder="Loan, who you owe"')+`<div class="two">${field('initial','Initial debt','num')}${select('cur','Currency',['UAH','USD','EUR'])}</div>`+area('text','Notes');
   else if(t==='birthdays')f=field('title','Name')+field('birth','Date of birth','date')+`<h3>Remind me</h3>${Object.keys(BEFORE).map(k=>`<label class="tick"><input type="checkbox" data-rem="${k}" ${reminders(draft).includes(k)?'checked':''}>${k}</label>`).join('')}`+field('time','At','time')+area('text','Notes');
   else f=field('title','Task','text','placeholder="Boiler service"')+field('property','Property')+`<div class="two">${field('date','Date','date')}${field('amount',`Cost, ${cfg.billCur}`,'num')}</div>`+area('text','Notes');
   openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`,t==='notes');
@@ -362,13 +491,13 @@ function customize(){
   ${cfg.pages.map((p,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="two"><label>Page name<input data-page="${i}" data-k="title" value="${esc(p.title)}"></label><label>Subtitle<input data-page="${i}" data-k="subtitle" value="${esc(p.subtitle)}"></label></div><div class="bar" style="margin:10px 0 0"><button class="chip" data-act="move" data-i="${i}" data-d="-1" ${i?'':'disabled'}>↑ Up</button><button class="chip" data-act="move" data-i="${i}" data-d="1" ${i<cfg.pages.length-1?'':'disabled'}>↓ Down</button><button class="chip" data-act="hide" data-i="${i}">${p.hidden?'Show':'Hide'}</button><button class="chip danger" data-act="rmpage" data-i="${i}">Delete</button></div></div>`).join('')}
   <h3>New page</h3><div class="two"><label>Name<input id="np-name" placeholder="Motorcycles"></label><label>Kind<select id="np-type">${Object.keys(TYPES).map(t=>`<option value="${t}">${TYPES[t][0]}</option>`).join('')}</select></label></div><p><button class="soft" data-act="addpage">Add page</button></p>
   <h3>Currency</h3><div class="two">${cur('dealCur','Cars and houses')}${cur('billCur','Bills and maintenance')}</div><label>Exchange rate, UAH for 1 USD<input data-cur="rate" inputmode="decimal" value="${esc(cfg.rate)}"></label>
-  <h3>Backup</h3><p class="bar"><button class="soft" data-act="backup">Export backup</button></p><label>Restore from a backup file<input type="file" id="restore" accept=".json,application/json"></label><p id="err" class="danger" role="alert"></p><p style="color:var(--dim);font-size:13px;text-align:center">Version 10</p>`);
+  <h3>Backup</h3><p class="bar"><button class="soft" data-act="backup">Export backup</button></p><label>Restore from a backup file<input type="file" id="restore" accept=".json,application/json"></label><p id="err" class="danger" role="alert"></p><p style="color:var(--dim);font-size:13px;text-align:center">Version 11</p>`);
 }
 async function save(filename,data){
   try{
     if(downloads){await downloads.save({filename,data});return true}
     if(window.claude)throw 0;
-    const file=new File([data],filename,{type:filename.endsWith('.csv')?'text/csv':filename.endsWith('.ics')?'text/calendar':'text/plain'});
+    const file=new File([data],filename,{type:data.type||(filename.endsWith('.csv')?'text/csv':filename.endsWith('.ics')?'text/calendar':'text/plain')});
     if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
     else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=filename;a.click()}
     return true;
@@ -382,18 +511,20 @@ function csv(pageId){
 }
 const lastBackup=()=>{try{return localStorage.getItem('ledger-backup-day')}catch{return null}};
 async function backup(){
-  if(await save('ledger-backup.json',JSON.stringify({config:cfg,items:Object.values(items)},null,2))){
+  const files={};
+  for(const f of Object.values(items).flatMap(refs)){const blob=await getFile(f.id);if(blob)files[f.id]=await toData(blob)}
+  if(await save('ledger-backup.json',JSON.stringify({config:cfg,items:Object.values(items),files},null,2))){
     try{localStorage.setItem('ledger-backup-day',today())}catch{}
     dots();
   }
 }
-function twoTap(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again to delete';return false}
+function twoTap(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again';return false}
 
 document.addEventListener('click',e=>{
   if(e.target.id==='veil'){if(mode==='view'||mode==='custom')closeSheet();return}
   if(e.target.id==='add'){
     const p=shown()[current]; if(!p)return customize();
-    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false,birth:'',remind:['1 day before'],time:'09:00'};
+    mode='edit';tab='Info';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false,months:undefined,initial:'',cur:cfg.billCur,payments:[],birth:'',remind:['1 day before'],time:'09:00'};
     return editor();
   }
   const b=e.target.closest('[data-act]'); if(!b)return;
@@ -409,7 +540,7 @@ document.addEventListener('click',e=>{
   else if(act==='csv')csv(b.dataset.p);
   else if(act==='cal')save('birthdays.ics',ics(b.dataset.p?ofPage(b.dataset.p):[draft]));
   else if(act==='custom')customize();
-  else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan'||mode==='exp')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
+  else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan'||mode==='exp'||mode==='month'||mode==='pay')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
   else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
   else if(act==='editexp')editExpense(+i);
   else if(act==='assign'){
@@ -417,6 +548,17 @@ document.addEventListener('click',e=>{
     draft.expenses.forEach(e=>{if(!payer(e))e.who=who});
     saveItem({...draft,updated:Date.now()});expenses();
   }
+  else if(act==='year'){year+=+b.dataset.d;monthRows()}
+  else if(act==='month')openMonth(b.dataset.k);
+  else if(act==='openfile'){const f=month.data[b.dataset.s];if(cache[f.id])save(f.name,cache[f.id])}
+  else if(act==='rmfile'){if(twoTap(b)){delete month.data[b.dataset.s];slots()}}
+  else if(act==='addpay'){
+    const a=num($('#y-amt').value); if(!a)return $('#y-amt').focus();
+    (draft.payments||=[]).push({amount:a,date:$('#y-date').value,note:$('#y-note').value.trim()});
+    saveItem({...draft,updated:Date.now()});viewItem(draft.id);
+  }
+  else if(act==='editpay')editPayment(+i);
+  else if(act==='rmpay'){if(twoTap(b)){draft.payments.splice(+i,1);saveItem({...draft,updated:Date.now()});viewItem(draft.id)}}
   else if(act==='addinv'){
     const who=$('#i-who').value.trim(), a=num($('#i-amt').value);
     if(!who)return $('#i-who').focus(); if(!a)return $('#i-amt').focus();
@@ -430,6 +572,11 @@ document.addEventListener('click',e=>{
     if(mode==='view')saveItem({...draft,updated:Date.now()});
   }
   else if(act==='save'){
+    if(mode==='month')return saveMonth();
+    if(mode==='pay'){
+      Object.assign(draft.payments[payIndex],{amount:num($('#p-amt').value),date:$('#p-date').value,note:$('#p-note').value.trim()});
+      saveItem({...draft,updated:Date.now()});return viewItem(draft.id);
+    }
     if(mode==='exp'){
       Object.assign(draft.expenses[expIndex],{who:$('#e-who').value.trim(),what:$('#e-what').value.trim()||'Expense',amount:num($('#e-amt').value),cur:$('#e-cur').value,date:$('#e-date').value});
       saveItem({...draft,updated:Date.now()});return viewItem(draft.id);
@@ -443,15 +590,16 @@ document.addEventListener('click',e=>{
     if(t==='cars'||t==='houses')takeExpense();
     if(t==='birthdays'&&!reminders(draft).length){$('#err').textContent='Choose at least one reminder.';$('#sheet').scrollTop=0;return}
     if(t==='birthdays'&&!draft.birth){$('#err').textContent='Enter the date of birth.';$('#sheet').scrollTop=0;return}
-    if(['cars','houses','maintenance','birthdays'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
+    if(['cars','houses','maintenance','birthdays','utilities','debts'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
     if(t==='notes'&&!(draft.title+draft.text).trim()){$('#err').textContent='Write something first.';$('#sheet').scrollTop=0;return}
+    if(t==='utilities')draft.months||={};else delete draft.months;
     saveItem({...draft,updated:Date.now()});
     if(t==='notes')closeSheet();else{tab='Info';viewItem(draft.id)}
   }
-  else if(act==='delete'){if(twoTap(b)){removeItem(draft.id);closeSheet()}}
+  else if(act==='delete'){if(twoTap(b)){refs(draft).forEach(f=>dropFile(f.id));removeItem(draft.id);closeSheet()}}
   else if(act==='move'){const a=cfg.pages,j=+i+ +b.dataset.d;[a[+i],a[j]]=[a[j],a[+i]];saveCfg();customize()}
   else if(act==='hide'){cfg.pages[i].hidden=!cfg.pages[i].hidden;saveCfg();customize()}
-  else if(act==='rmpage'){if(twoTap(b)){const pid=cfg.pages[i].id;ofPage(pid).forEach(x=>{delete items[x.id];persist(x.id,null)});cfg.pages.splice(+i,1);saveCfg();customize()}}
+  else if(act==='rmpage'){if(twoTap(b)){const pid=cfg.pages[i].id;ofPage(pid).forEach(x=>{refs(x).forEach(f=>dropFile(f.id));delete items[x.id];persist(x.id,null)});cfg.pages.splice(+i,1);saveCfg();customize()}}
   else if(act==='addpage'){const type=$('#np-type').value;cfg.pages.push({id:uid(),type,title:$('#np-name').value.trim()||TYPES[type][0],subtitle:TYPES[type][1],hidden:false});saveCfg();customize()}
   else if(act==='backup')backup();
 });
@@ -459,10 +607,24 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset.f&&draft){draft[t.dataset.f]=t.value;sum()}
   if(t.dataset.rem&&draft){const set=new Set(reminders(draft));t.checked?set.add(t.dataset.rem):set.delete(t.dataset.rem);draft.remind=[...set]}
+  if(month&&mode==='month'){
+    if(t.dataset.read)(month.data.readings||={})[t.dataset.read]=t.value;
+    if(t.dataset.m)month.data[t.dataset.m]=t.type==='checkbox'?t.checked:t.value;
+  }
   if(t.dataset.q){ui[t.dataset.q].q=t.value;render()}
 });
 document.addEventListener('change',async e=>{
   const t=e.target;
+  if(t.dataset.slot&&t.files[0]){
+    const k=t.dataset.slot, f=t.files[0], target=month;
+    target.busy++;
+    const blob=await shrink(f);target.busy--;
+    if(blob.size>10e6){$('#err').textContent='This file is larger than 10 MB.';$('#sheet').scrollTop=0;return}
+    const id=uid(), name=blob===f?f.name:f.name.replace(/\.\w+$/,'')+'.jpg';
+    pend[id]=blob;target.data[k]={id,name:name.replace(/[^\p{L}\p{N} ._-]/gu,'_'),type:blob.type};
+    if(month===target&&mode==='month')slots();
+    return;
+  }
   if(t.dataset.page){cfg.pages[t.dataset.page][t.dataset.k]=t.value;saveCfg()}
   if(t.dataset.cur){cfg[t.dataset.cur]=t.value;saveCfg()}
   if(t.id==='restore'&&t.files[0]){
@@ -473,7 +635,8 @@ document.addEventListener('change',async e=>{
         const have=new Set(d.config.pages.map(p=>p.id));
         cfg={rate:cfg.rate,...d.config,pages:[...d.config.pages,...cfg.pages.filter(p=>!have.has(p.id))]};saveCfg();
       }
-      d.items.filter(x=>/^[\w-]+$/.test(x.id)&&x.id!=='_config').forEach(saveItem);
+      for(const [id,url] of Object.entries(d.files||{}))if(/^\w+$/.test(id))await putFile(id,fromData(url));
+      d.items.filter(x=>/^[\w-]+$/.test(x.id)&&x.id!=='_config').forEach(saveItem);migrate();render();
       customize();$('#err').textContent='Backup restored.';
     }catch{$('#err').textContent='This file is not a ledger backup.'}
   }
