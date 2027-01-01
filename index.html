@@ -69,6 +69,15 @@ h3{font:600 18px var(--serif);margin:22px 0 4px}
 label{display:block;font-size:13px;color:var(--dim);margin-top:12px;min-width:0}
 input,select,textarea{display:block;width:100%;min-width:0;font-size:16px;color:var(--ink);background:var(--card);border:0;border-radius:10px;padding:11px 12px;margin-top:4px;min-height:44px}
 textarea{min-height:110px;resize:vertical}
+#sheet.tall{height:94%;max-height:94%;display:flex;flex-direction:column}
+#sheet.tall>*{flex:none}
+#sheet.tall label.grow{flex:1;display:flex;flex-direction:column;min-height:220px;padding-bottom:8px}
+#sheet.tall label.grow textarea{flex:1;resize:none;font-size:17px;line-height:1.55}
+.read{white-space:pre-wrap;overflow-wrap:anywhere;font-size:18px;line-height:1.6;padding-top:14px;user-select:text}
+dl{margin:8px 0 0}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+dt{color:var(--dim)}
+dd{margin:0;text-align:right;min-width:0;overflow-wrap:anywhere}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .line{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .line span{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -208,34 +217,53 @@ function go(i){current=i;$('#pager').scrollTo({left:i*$('#pager').clientWidth,be
 let draft=null, mode='';
 const field=(k,label,type='text',extra='')=>`<label>${label}<input id="f-${k}" data-f="${k}" type="${type==='num'?'text':type}" ${type==='num'?'inputmode="decimal"':''} value="${esc(draft[k])}" ${extra}></label>`;
 const select=(k,label,opts)=>`<label>${label}<select id="f-${k}" data-f="${k}">${opts.map(o=>`<option ${draft[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`;
-const area=(k,label)=>`<label>${label}<textarea id="f-${k}" data-f="${k}">${esc(draft[k])}</textarea></label>`;
-function openSheet(html){$('#sheet').innerHTML=html;$('#veil').hidden=false}
+const area=(k,label,cls='')=>`<label class="${cls}">${label}<textarea id="f-${k}" data-f="${k}">${esc(draft[k])}</textarea></label>`;
+function openSheet(html,tall){const h=$('#sheet');h.className=tall?'tall':'';h.innerHTML=html;h.scrollTop=0;$('#veil').hidden=false}
 function closeSheet(){$('#veil').hidden=true;draft=null;mode=''}
+const expenseForm=()=>`<div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount, ${cfg.dealCur}<input id="x-amt" inputmode="decimal"></label></div><label>Date<input id="x-date" type="date" value="${today()}"></label><p><button class="soft" data-act="addexp">Add expense</button></p>`;
+const info=rows=>`<dl>${rows.filter(r=>r[1]).map(r=>`<div><dt>${r[0]}</dt><dd>${esc(r[1])}</dd></div>`).join('')}</dl>`;
+function viewItem(id){
+  if(!items[id])return closeSheet();
+  mode='view';draft=JSON.parse(JSON.stringify(items[id]));draft.expenses||=[];
+  const t=cfg.pages.find(x=>x.id===draft.pageId).type;
+  const head=title=>`<div class="head"><h2>${esc(title)}</h2><button class="soft" data-act="close">Close</button><button class="soft main-btn" data-act="edit">Edit</button></div>`;
+  const note=draft.text?`<div class="read">${esc(draft.text)}</div>`:'';
+  if(t==='notes')return openSheet(head(draft.title||'Untitled')+note,true);
+  if(t==='cars'||t==='houses'){
+    const c=cfg.dealCur;
+    openSheet(head(draft.title)+`<div class="stats" id="sum" style="border-top:0"></div><h3>Expenses</h3><div id="exp"></div>${expenseForm()}<h3>Details</h3>`+info([[t==='cars'?'Year, VIN, mileage':'Address, area',draft.detail],['Status',draft.status],['Purchase date',draft.buyDate],['Purchase price',money(num(draft.buyPrice),c)],['Sale price',num(draft.salePrice)?money(num(draft.salePrice),c):''],['Sale date',draft.saleDate]])+note);
+    return expenses();
+  }
+  const util=t==='utilities';
+  openSheet(head(util?draft.service:draft.title)+info([['Property',draft.property],[util?'Billing date':'Date',draft.date],[util?'Amount':'Cost',money(num(draft.amount),cfg.billCur)],['Meter reading',util?draft.reading:''],['Status',util?(draft.done?'Paid':'Unpaid'):(draft.done?'Done':'Planned')]])+note+`<p><button class="soft" data-act="toggle">${util?(draft.done?'Mark as unpaid':'Mark as paid'):(draft.done?'Mark as planned':'Mark as done')}</button></p>`);
+}
 function editor(){
   const p=cfg.pages.find(x=>x.id===draft.pageId), t=p.type;
-  let f='';
-  if(t==='notes')f=field('title','Title')+area('text','Note');
+  mode='edit';let f='';
+  if(t==='notes')f=field('title','Title')+area('text','Note','grow');
   else if(t==='cars'||t==='houses'){
     const car=t==='cars', c=cfg.dealCur;
     f=field('title',car?'Make and model':'Name')+field('detail',car?'Year, VIN, mileage':'Address, area')
     +`<div class="two">${select('status','Status',STATUS)}${field('buyDate','Purchase date','date')}</div>`+field('buyPrice',`Purchase price, ${c}`,'num')
-    +`<h3>Expenses</h3><div id="exp"></div><div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount, ${c}<input id="x-amt" inputmode="decimal"></label></div><label>Date<input id="x-date" type="date" value="${today()}"></label><p><button class="soft" data-act="addexp">Add expense</button></p>
-    <h3>Sale</h3><div class="two">${field('salePrice',`Sale price, ${c}`,'num')}${field('saleDate','Sale date','date')}</div><div class="stats" id="sum" style="margin-top:16px"></div>`+area('text','Notes');
+    +(items[draft.id]?'':`<h3>Expenses</h3><div id="exp"></div>${expenseForm()}`)
+    +`<h3>Sale</h3><div class="two">${field('salePrice',`Sale price, ${c}`,'num')}${field('saleDate','Sale date','date')}</div><div class="stats" id="sum" style="margin-top:16px"></div>`+area('text','Notes');
   }else if(t==='utilities')f=field('property','Property','text','placeholder="Apartment on Main St"')+select('service','Service',SERVICES)+`<div class="two">${field('date','Billing date','date')}${field('amount',`Amount, ${cfg.billCur}`,'num')}</div>`+field('reading','Meter reading','num')+area('text','Notes');
   else f=field('title','Task','text','placeholder="Boiler service"')+field('property','Property')+`<div class="two">${field('date','Date','date')}${field('amount',`Cost, ${cfg.billCur}`,'num')}</div>`+area('text','Notes');
-  openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`);
+  openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`,t==='notes');
   if(t==='cars'||t==='houses')expenses();
 }
 function expenses(){
   const c=cfg.dealCur;
-  $('#exp').innerHTML=draft.expenses.map((e,i)=>`<div class="line"><span>${esc(e.what)}<small style="display:block;color:var(--dim)">${esc(e.date)}</small></span><b>${esc(money(num(e.amount),c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')||'<small style="color:var(--dim)">No expenses yet.</small>';
+  if($('#exp'))$('#exp').innerHTML=draft.expenses.map((e,i)=>`<div class="line"><span>${esc(e.what)}<small style="display:block;color:var(--dim)">${esc(e.date)}</small></span><b>${esc(money(num(e.amount),c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')||'<small style="color:var(--dim)">No expenses yet.</small>';
   sum();
 }
 function sum(){if($('#sum'))$('#sum').innerHTML=stat('Expenses',esc(money(spent(draft),cfg.dealCur)))+stat('Total invested',esc(money(invested(draft),cfg.dealCur)))+stat('Profit',num(draft.salePrice)?signed(profit(draft),cfg.dealCur):'—')}
 function takeExpense(){
   const a=num($('#x-amt')?.value); if(!a)return false;
   draft.expenses.push({what:$('#x-what').value.trim()||'Expense',amount:a,date:$('#x-date').value});
-  $('#x-amt').value=$('#x-what').value='';expenses();return true;
+  $('#x-amt').value=$('#x-what').value='';expenses();
+  if(mode==='view')saveItem({...draft,updated:Date.now()});
+  return true;
 }
 function customize(){
   mode='custom';
@@ -282,19 +310,25 @@ document.addEventListener('click',e=>{
   const {act,id,i}=b.dataset;
   if(act==='go')go(+i);
   else if(act==='ui'){ui[b.dataset.p][b.dataset.k]=b.dataset.v;render()}
-  else if(act==='open'){mode='edit';draft=JSON.parse(JSON.stringify(items[id]));draft.expenses||=[];editor()}
+  else if(act==='open')viewItem(id);
+  else if(act==='edit')editor();
+  else if(act==='toggle'){saveItem({...items[draft.id],done:!draft.done,updated:Date.now()});viewItem(draft.id)}
   else if(act==='done')saveItem({...items[id],done:!items[id].done,updated:Date.now()});
   else if(act==='csv')csv(b.dataset.p);
   else if(act==='custom')customize();
-  else if(act==='close')closeSheet();
+  else if(act==='close'){if(mode==='edit'&&items[draft.id])viewItem(draft.id);else closeSheet()}
   else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
-  else if(act==='rmexp'){draft.expenses.splice(+i,1);expenses()}
+  else if(act==='rmexp'){
+    if(mode==='view'&&!twoTap(b))return;
+    draft.expenses.splice(+i,1);expenses();
+    if(mode==='view')saveItem({...draft,updated:Date.now()});
+  }
   else if(act==='save'){
     const t=cfg.pages.find(x=>x.id===draft.pageId).type;
     if(t==='cars'||t==='houses')takeExpense();
     if(['cars','houses','maintenance'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
     if(t==='notes'&&!(draft.title+draft.text).trim()){$('#err').textContent='Write something first.';$('#sheet').scrollTop=0;return}
-    saveItem({...draft,updated:Date.now()});closeSheet();
+    saveItem({...draft,updated:Date.now()});viewItem(draft.id);
   }
   else if(act==='delete'){if(twoTap(b)){removeItem(draft.id);closeSheet()}}
   else if(act==='move'){const a=cfg.pages,j=+i+ +b.dataset.d;[a[+i],a[j]]=[a[j],a[+i]];saveCfg();customize()}
