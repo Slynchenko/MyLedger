@@ -1,0 +1,331 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Ledger">
+<link rel="apple-touch-icon" href="icon.png">
+<style>:root{color-scheme:light;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);height:100%;box-sizing:border-box;background:var(--bg)}</style>
+</head><body>
+<title>My Ledger</title>
+<meta name="claude:search" content="Personal business app with swipeable pages for notes, car flipping, house flipping, utility bills and property maintenance. Tracks purchase price, repair expenses, sale price and profit, in a minimalist Apple Books style.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: full-height pager, one column per page; dots and Add pill docked below */
+:root{--bg:#fbfaf8;--card:#f1efec;--sheet:#fff;--ink:#1d1d1f;--dim:#75726e;--line:#e4e1dc;--pos:#23784a;--neg:#b3362c;
+--serif:ui-serif,"New York",Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000;--card:#1c1c1e;--sheet:#121213;--ink:#f3f2f0;--dim:#98959b;--line:#2d2d30;--pos:#5ecb8d;--neg:#ff7b6e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#000;--card:#1c1c1e;--sheet:#121213;--ink:#f3f2f0;--dim:#98959b;--line:#2d2d30;--pos:#5ecb8d;--neg:#ff7b6e;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#app{height:100%;display:flex;flex-direction:column}
+#pager{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.page{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;overflow-y:auto;padding-block:20px 24px;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.wrap{max-width:720px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font:700 36px/1.15 var(--serif);margin:0;min-width:0;overflow-wrap:anywhere}
+.sub{color:var(--dim);margin:6px 0 20px}
+.edit{color:var(--dim);font-size:14px;padding:8px 0}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;padding:14px 0;border-block:1px solid var(--line);margin-bottom:16px}
+.stats small{display:block;color:var(--dim);font-size:12px}
+.stats b{font:600 20px var(--serif);font-variant-numeric:tabular-nums}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.chip{padding:5px 13px;border-radius:99px;font-size:14px;background:var(--card)}
+.chip.on{background:var(--ink);color:var(--bg)}
+.chip.right{margin-left:auto}
+.row{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:8px}
+.row .main{flex:1;min-width:0;overflow-wrap:anywhere}
+.row strong{display:block;font:600 17px var(--serif)}
+.row small{color:var(--dim);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .amt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.check{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--dim);flex:none}
+.check.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.empty{text-align:center;color:var(--dim);padding:48px 12px;font-family:var(--serif)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--dim);font-weight:500}
+th:first-child,td:first-child{text-align:left;padding-left:0;white-space:normal;min-width:110px}
+td button{text-decoration:underline;text-align:left}
+footer{padding:8px 16px 12px;text-align:center}
+#dots{display:flex;justify-content:center;gap:8px;margin-bottom:10px}
+#dots button{width:8px;height:8px;border-radius:9px;background:var(--line)}
+#dots button.on{width:32px;background:var(--ink)}
+.pill{background:var(--ink);color:var(--bg);border-radius:99px;padding:14px 34px;font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
+#note{font-size:13px;color:var(--neg)}
+#veil{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center}
+#sheet{background:var(--sheet);width:100%;max-width:640px;max-height:92%;overflow-y:auto;border-radius:22px 22px 0 0;padding:0 20px calc(24px + env(safe-area-inset-bottom,0px))}
+.head{position:sticky;top:0;z-index:2;background:var(--sheet);display:flex;justify-content:space-between;align-items:center;gap:8px;padding-block:14px 10px;border-bottom:1px solid var(--line)}
+.head h2{flex:1;min-width:0}
+.soft.main-btn{background:var(--ink);color:var(--bg);font-weight:600}
+#backup{display:block;margin:0 auto 8px}
+h2{font:700 24px var(--serif);margin:0}
+h3{font:600 18px var(--serif);margin:22px 0 4px}
+label{display:block;font-size:13px;color:var(--dim);margin-top:12px;min-width:0}
+input,select,textarea{display:block;width:100%;min-width:0;font-size:16px;color:var(--ink);background:var(--card);border:0;border-radius:10px;padding:11px 12px;margin-top:4px;min-height:44px}
+textarea{min-height:110px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.line{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.line span{flex:1;min-width:0;overflow-wrap:anywhere}
+.actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:22px}
+.soft{background:var(--card);border-radius:99px;padding:9px 16px;font-size:14px}
+.danger{color:var(--neg)}
+</style>
+
+<div id="app">
+  <div id="pager"></div>
+  <footer>
+    <div id="note" role="status">Loading your records…</div>
+    <button class="soft" id="backup" data-act="backup" hidden>Back up to iCloud</button>
+    <div id="dots"></div>
+    <button class="pill" id="add" disabled>+ Add</button>
+  </footer>
+</div>
+<div id="veil" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const num=v=>{const n=parseFloat(String(v??'').replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0};
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, repair, sell','car'],houses:['Houses','Buy, renovate, sell','house'],utilities:['Utilities','Bills and meter readings','bill'],maintenance:['Maintenance','Apartment and house care','task']};
+const SERVICES=['Electricity','Water','Gas','Heating','Internet','Rent / HOA','Other'];
+const STATUS=['Bought','In repair','For sale','Sold'];
+const defaults=()=>({dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
+let cfg=defaults(), items={}, current=0, ui={}, store=null, downloads=null, ready=false;
+
+const money=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c,maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
+const shown=()=>cfg.pages.filter(p=>!p.hidden);
+const ofPage=id=>Object.values(items).filter(i=>i.pageId===id);
+const spent=d=>(d.expenses||[]).reduce((s,e)=>s+num(e.amount),0);
+const invested=d=>num(d.buyPrice)+spent(d);
+const profit=d=>num(d.salePrice)-invested(d);
+const signed=(n,c)=>`<span class="${n<0?'neg':'pos'}">${esc(money(n,c))}</span>`;
+const stat=(l,v)=>`<div><small>${l}</small><b>${v}</b></div>`;
+const chips=(p,key,list,cur)=>list.map(v=>`<button class="chip ${v===cur?'on':''}" data-act="ui" data-p="${esc(p)}" data-k="${key}" data-v="${v}">${v}</button>`).join('');
+
+/* ---------- storage ---------- */
+function fail(e){$('#note').textContent='Could not save. Check your connection and try again.';console.warn(e)}
+function localStore(){
+  const K='ledger';
+  const read=()=>{try{return JSON.parse(localStorage.getItem(K))||{}}catch{return{}}};
+  const write=o=>localStorage.setItem(K,JSON.stringify(o));
+  return{listen(cb){cb(read())},
+    async set(id,v){const o=read();o[id]=v;write(o)},
+    async del(id){const o=read();delete o[id];write(o)}};
+}
+const queue={};
+function persist(id,value){
+  queue[id]=(queue[id]||Promise.resolve()).then(()=>value?store.set(id,value):store.del(id)).then(()=>{if($('#note').textContent.startsWith('Could'))$('#note').textContent=''}).catch(fail);
+}
+const saveItem=i=>{items[i.id]=i;persist(i.id,JSON.parse(JSON.stringify(i)));render()};
+const removeItem=id=>{delete items[id];persist(id,null);render()};
+const saveCfg=()=>{persist('_config',JSON.parse(JSON.stringify(cfg)));render()};
+function receive(all){
+  const {_config,...rest}=all;
+  cfg=_config?JSON.parse(JSON.stringify(_config)):defaults();
+  items=JSON.parse(JSON.stringify(rest));
+  ready=true;$('#add').disabled=false;render();
+}
+async function start(){
+  render();
+  const slow=setTimeout(()=>{$('#note').textContent='Still loading. Check your connection.'},10000);
+  const done=()=>{clearTimeout(slow);$('#note').textContent=''};
+  let db=null,user=null;
+  try{
+    if(window.claude?.use){[db,user,downloads]=await Promise.all([claude.use('db'),claude.use('user'),claude.use('downloads')])}
+    const me=db&&user?await user.id():null;
+    if(me){
+      const col=db.collection('data/users/'+me);
+      store={set:(id,v)=>col.doc(id).set(v),del:id=>col.doc(id).delete()};
+      col.onSnapshot(s=>{
+        if(!ready&&s.metadata?.fromCache&&!s.docs.length)return;
+        done();const all={};s.docs.forEach(d=>all[d.id]=d.data());receive(all);
+      },e=>{clearTimeout(slow);$('#note').textContent='Could not load your records. Reopen the page.';console.warn(e)});
+      return;
+    }
+  }catch(e){console.warn(e)}
+  clearTimeout(slow);
+  store=localStore();store.listen(receive);
+  if(window.claude)$('#note').textContent='Saved on this device only. Export a backup often.';
+}
+
+/* ---------- pages ---------- */
+function body(p){
+  const s=ui[p.id]||(ui[p.id]={filter:'All',view:'List',q:''});
+  const list=ofPage(p.id);
+  const empty=`<div class="empty">No ${TYPES[p.type][2]}s here yet.<br>Tap “Add ${TYPES[p.type][2]}” to create the first one.</div>`;
+  if(p.type==='notes'){
+    const q=s.q.toLowerCase();
+    const found=list.filter(n=>(n.title+' '+n.text).toLowerCase().includes(q)).sort((a,b)=>b.updated-a.updated);
+    return found.map(n=>`<button class="row" data-act="open" data-id="${esc(n.id)}"><span class="main"><strong>${esc(n.title||'Untitled')}</strong><small>${esc(n.text)}</small></span></button>`).join('')||(list.length?'<div class="empty">Nothing matches your search.</div>':empty);
+  }
+  if(p.type==='cars'||p.type==='houses'){
+    const c=cfg.dealCur, sold=list.filter(d=>d.status==='Sold'), open=list.filter(d=>d.status!=='Sold');
+    const found=(s.filter==='Active'?open:s.filter==='Sold'?sold:list).slice().sort((a,b)=>b.updated-a.updated);
+    let h=`<div class="stats">${stat('Invested now',esc(money(open.reduce((t,d)=>t+invested(d),0),c)))}${stat('Profit from sales',signed(sold.reduce((t,d)=>t+profit(d),0),c))}${stat('Active / sold',open.length+' / '+sold.length)}</div>
+    <div class="bar">${chips(p.id,'filter',['All','Active','Sold'],s.filter)}<span class="chip right" style="background:none"></span>${chips(p.id,'view',['List','Table'],s.view)}</div>`;
+    if(!found.length)return h+empty;
+    if(s.view==='Table')return h+`<div class="scroll"><table><tr><th>Name</th><th>Status</th><th>Bought for</th><th>Expenses</th><th>Total</th><th>Sold for</th><th>Profit</th></tr>${found.map(d=>`<tr><td><button data-act="open" data-id="${esc(d.id)}">${esc(d.title)}</button></td><td>${esc(d.status)}</td><td>${esc(money(num(d.buyPrice),c))}</td><td>${esc(money(spent(d),c))}</td><td>${esc(money(invested(d),c))}</td><td>${d.status==='Sold'?esc(money(num(d.salePrice),c)):'—'}</td><td>${d.status==='Sold'?signed(profit(d),c):'—'}</td></tr>`).join('')}</table></div>
+    <p><button class="soft" data-act="csv" data-p="${esc(p.id)}">Export CSV</button></p>`;
+    return h+found.map(d=>`<button class="row" data-act="open" data-id="${esc(d.id)}"><span class="main"><strong>${esc(d.title)}</strong><small>${esc([d.status,d.detail].filter(Boolean).join(' · '))}</small></span><span class="amt">${d.status==='Sold'?signed(profit(d),c):esc(money(invested(d),c))}<small>${d.status==='Sold'?'profit':'invested'}</small></span></button>`).join('');
+  }
+  const c=cfg.billCur, util=p.type==='utilities';
+  const found=list.filter(i=>s.filter==='All'||(s.filter==='Done'?i.done:!i.done)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const openSum=list.filter(i=>!i.done).reduce((t,i)=>t+num(i.amount),0), month=today().slice(0,util?7:4);
+  const periodSum=list.filter(i=>String(i.date).startsWith(month)).reduce((t,i)=>t+num(i.amount),0);
+  return `<div class="stats">${stat(util?'Unpaid':'Planned cost',esc(money(openSum,c)))}${stat(util?'This month':'This year',esc(money(periodSum,c)))}</div>
+  <div class="bar">${chips(p.id,'filter',['All','Open','Done'],s.filter)}</div>`+(found.map(i=>`<div class="row"><button class="check ${i.done?'on':''}" data-act="done" data-id="${esc(i.id)}" aria-pressed="${!!i.done}" aria-label="${util?'Paid':'Done'}">${i.done?'✓':''}</button><button class="main" style="text-align:left" data-act="open" data-id="${esc(i.id)}"><strong>${esc(util?i.service:i.title)}</strong><small>${esc([i.property,i.date,util&&i.reading?'Meter '+i.reading:''].filter(Boolean).join(' · '))}</small></button><span class="amt">${esc(money(num(i.amount),c))}</span></div>`).join('')||empty);
+}
+let layout='';
+function render(){
+  const pages=shown(), pager=$('#pager');
+  current=Math.max(0,Math.min(current,pages.length-1));
+  const sig=JSON.stringify(pages.map(p=>[p.id,p.title,p.subtitle,p.type]));
+  if(sig!==layout){
+    layout=sig;
+    pager.innerHTML=pages.map(p=>`<section class="page" aria-label="${esc(p.title)}"><div class="wrap"><div class="top"><h1>${esc(p.title)}</h1><button class="edit" data-act="custom">Customize</button></div><div class="sub">${esc(p.subtitle)}</div>${p.type==='notes'?`<input type="search" id="q-${esc(p.id)}" data-q="${esc(p.id)}" placeholder="Search notes" aria-label="Search notes" value="${esc(ui[p.id]?.q)}" style="margin-bottom:12px">`:''}<div data-body="${esc(p.id)}"></div></div></section>`).join('');
+    pager.scrollLeft=current*pager.clientWidth;
+  }
+  pages.forEach((p,i)=>{pager.children[i].querySelector('[data-body]').innerHTML=ready?body(p):''});
+  dots();
+}
+function dots(){
+  const pages=shown();
+  $('#dots').innerHTML=pages.map((p,i)=>`<button class="${i===current?'on':''}" data-act="go" data-i="${i}" aria-label="${esc(p.title)}"></button>`).join('');
+  $('#backup').hidden=!ready||!Object.keys(items).length||lastBackup()===today();
+  if(pages[current])$('#add').textContent='+ Add '+TYPES[pages[current].type][2];
+}
+function go(i){current=i;$('#pager').scrollTo({left:i*$('#pager').clientWidth,behavior:'smooth'});dots()}
+
+/* ---------- sheets ---------- */
+let draft=null, mode='';
+const field=(k,label,type='text',extra='')=>`<label>${label}<input id="f-${k}" data-f="${k}" type="${type==='num'?'text':type}" ${type==='num'?'inputmode="decimal"':''} value="${esc(draft[k])}" ${extra}></label>`;
+const select=(k,label,opts)=>`<label>${label}<select id="f-${k}" data-f="${k}">${opts.map(o=>`<option ${draft[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`;
+const area=(k,label)=>`<label>${label}<textarea id="f-${k}" data-f="${k}">${esc(draft[k])}</textarea></label>`;
+function openSheet(html){$('#sheet').innerHTML=html;$('#veil').hidden=false}
+function closeSheet(){$('#veil').hidden=true;draft=null;mode=''}
+function editor(){
+  const p=cfg.pages.find(x=>x.id===draft.pageId), t=p.type;
+  let f='';
+  if(t==='notes')f=field('title','Title')+area('text','Note');
+  else if(t==='cars'||t==='houses'){
+    const car=t==='cars', c=cfg.dealCur;
+    f=field('title',car?'Make and model':'Name')+field('detail',car?'Year, VIN, mileage':'Address, area')
+    +`<div class="two">${select('status','Status',STATUS)}${field('buyDate','Purchase date','date')}</div>`+field('buyPrice',`Purchase price, ${c}`,'num')
+    +`<h3>Expenses</h3><div id="exp"></div><div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount, ${c}<input id="x-amt" inputmode="decimal"></label></div><label>Date<input id="x-date" type="date" value="${today()}"></label><p><button class="soft" data-act="addexp">Add expense</button></p>
+    <h3>Sale</h3><div class="two">${field('salePrice',`Sale price, ${c}`,'num')}${field('saleDate','Sale date','date')}</div><div class="stats" id="sum" style="margin-top:16px"></div>`+area('text','Notes');
+  }else if(t==='utilities')f=field('property','Property','text','placeholder="Apartment on Main St"')+select('service','Service',SERVICES)+`<div class="two">${field('date','Billing date','date')}${field('amount',`Amount, ${cfg.billCur}`,'num')}</div>`+field('reading','Meter reading','num')+area('text','Notes');
+  else f=field('title','Task','text','placeholder="Boiler service"')+field('property','Property')+`<div class="two">${field('date','Date','date')}${field('amount',`Cost, ${cfg.billCur}`,'num')}</div>`+area('text','Notes');
+  openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`);
+  if(t==='cars'||t==='houses')expenses();
+}
+function expenses(){
+  const c=cfg.dealCur;
+  $('#exp').innerHTML=draft.expenses.map((e,i)=>`<div class="line"><span>${esc(e.what)}<small style="display:block;color:var(--dim)">${esc(e.date)}</small></span><b>${esc(money(num(e.amount),c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')||'<small style="color:var(--dim)">No expenses yet.</small>';
+  sum();
+}
+function sum(){if($('#sum'))$('#sum').innerHTML=stat('Expenses',esc(money(spent(draft),cfg.dealCur)))+stat('Total invested',esc(money(invested(draft),cfg.dealCur)))+stat('Profit',num(draft.salePrice)?signed(profit(draft),cfg.dealCur):'—')}
+function takeExpense(){
+  const a=num($('#x-amt')?.value); if(!a)return false;
+  draft.expenses.push({what:$('#x-what').value.trim()||'Expense',amount:a,date:$('#x-date').value});
+  $('#x-amt').value=$('#x-what').value='';expenses();return true;
+}
+function customize(){
+  mode='custom';
+  const cur=(k,l)=>`<label>${l}<select data-cur="${k}">${['USD','EUR','UAH','PLN','GBP'].map(c=>`<option ${cfg[k]===c?'selected':''}>${c}</option>`).join('')}</select></label>`;
+  openSheet(`<div class="head"><h2>Customize</h2><button class="soft" data-act="close">Done</button></div>
+  ${cfg.pages.map((p,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="two"><label>Page name<input data-page="${i}" data-k="title" value="${esc(p.title)}"></label><label>Subtitle<input data-page="${i}" data-k="subtitle" value="${esc(p.subtitle)}"></label></div><div class="bar" style="margin:10px 0 0"><button class="chip" data-act="move" data-i="${i}" data-d="-1" ${i?'':'disabled'}>↑ Up</button><button class="chip" data-act="move" data-i="${i}" data-d="1" ${i<cfg.pages.length-1?'':'disabled'}>↓ Down</button><button class="chip" data-act="hide" data-i="${i}">${p.hidden?'Show':'Hide'}</button><button class="chip danger" data-act="rmpage" data-i="${i}">Delete</button></div></div>`).join('')}
+  <h3>New page</h3><div class="two"><label>Name<input id="np-name" placeholder="Motorcycles"></label><label>Kind<select id="np-type">${Object.keys(TYPES).map(t=>`<option value="${t}">${TYPES[t][0]}</option>`).join('')}</select></label></div><p><button class="soft" data-act="addpage">Add page</button></p>
+  <h3>Currency</h3><div class="two">${cur('dealCur','Cars and houses')}${cur('billCur','Bills and maintenance')}</div>
+  <h3>Backup</h3><p class="bar"><button class="soft" data-act="backup">Export backup</button></p><label>Restore from a backup file<input type="file" id="restore" accept=".json,application/json"></label><p id="err" class="danger" role="alert"></p>`);
+}
+async function save(filename,data){
+  try{
+    if(downloads){await downloads.save({filename,data});return true}
+    if(window.claude)throw 0;
+    const file=new File([data],filename,{type:filename.endsWith('.csv')?'text/csv':'text/plain'});
+    if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=filename;a.click()}
+    return true;
+  }catch(e){if(e?.name==='AbortError')return false;const t=$('#err')||$('#note');t.textContent='The file was not saved. Downloads may be unavailable here.';return false}
+}
+function csv(pageId){
+  const q=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const rows=[['Name','Details','Status','Purchase date','Purchase price','Expenses','Total invested','Sale date','Sale price','Profit','Currency']];
+  ofPage(pageId).forEach(d=>rows.push([d.title,d.detail,d.status,d.buyDate,num(d.buyPrice),spent(d),invested(d),d.saleDate,num(d.salePrice),d.status==='Sold'?profit(d):'',cfg.dealCur]));
+  save('deals.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'));
+}
+const lastBackup=()=>{try{return localStorage.getItem('ledger-backup-day')}catch{return null}};
+async function backup(){
+  if(await save('ledger-backup.json',JSON.stringify({config:cfg,items:Object.values(items)},null,2))){
+    try{localStorage.setItem('ledger-backup-day',today())}catch{}
+    dots();
+  }
+}
+function twoTap(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again to delete';return false}
+
+document.addEventListener('click',e=>{
+  if(e.target.id==='veil')return closeSheet();
+  if(e.target.id==='add'){
+    const p=shown()[current]; if(!p)return customize();
+    mode='edit';draft={id:uid(),pageId:p.id,title:'',detail:'',text:'',property:'',date:today(),amount:'',reading:'',service:SERVICES[0],status:STATUS[0],buyDate:today(),buyPrice:'',salePrice:'',saleDate:'',expenses:[],done:false};
+    return editor();
+  }
+  const b=e.target.closest('[data-act]'); if(!b)return;
+  const {act,id,i}=b.dataset;
+  if(act==='go')go(+i);
+  else if(act==='ui'){ui[b.dataset.p][b.dataset.k]=b.dataset.v;render()}
+  else if(act==='open'){mode='edit';draft=JSON.parse(JSON.stringify(items[id]));draft.expenses||=[];editor()}
+  else if(act==='done')saveItem({...items[id],done:!items[id].done,updated:Date.now()});
+  else if(act==='csv')csv(b.dataset.p);
+  else if(act==='custom')customize();
+  else if(act==='close')closeSheet();
+  else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
+  else if(act==='rmexp'){draft.expenses.splice(+i,1);expenses()}
+  else if(act==='save'){
+    const t=cfg.pages.find(x=>x.id===draft.pageId).type;
+    if(t==='cars'||t==='houses')takeExpense();
+    if(['cars','houses','maintenance'].includes(t)&&!draft.title.trim()){$('#err').textContent='Enter a name first.';$('#sheet').scrollTop=0;return}
+    if(t==='notes'&&!(draft.title+draft.text).trim()){$('#err').textContent='Write something first.';$('#sheet').scrollTop=0;return}
+    saveItem({...draft,updated:Date.now()});closeSheet();
+  }
+  else if(act==='delete'){if(twoTap(b)){removeItem(draft.id);closeSheet()}}
+  else if(act==='move'){const a=cfg.pages,j=+i+ +b.dataset.d;[a[+i],a[j]]=[a[j],a[+i]];saveCfg();customize()}
+  else if(act==='hide'){cfg.pages[i].hidden=!cfg.pages[i].hidden;saveCfg();customize()}
+  else if(act==='rmpage'){if(twoTap(b)){const pid=cfg.pages[i].id;ofPage(pid).forEach(x=>{delete items[x.id];persist(x.id,null)});cfg.pages.splice(+i,1);saveCfg();customize()}}
+  else if(act==='addpage'){const type=$('#np-type').value;cfg.pages.push({id:uid(),type,title:$('#np-name').value.trim()||TYPES[type][0],subtitle:TYPES[type][1],hidden:false});saveCfg();customize()}
+  else if(act==='backup')backup();
+});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.f&&draft){draft[t.dataset.f]=t.value;sum()}
+  if(t.dataset.q){ui[t.dataset.q].q=t.value;render()}
+});
+document.addEventListener('change',async e=>{
+  const t=e.target;
+  if(t.dataset.page){cfg.pages[t.dataset.page][t.dataset.k]=t.value;saveCfg()}
+  if(t.dataset.cur){cfg[t.dataset.cur]=t.value;saveCfg()}
+  if(t.id==='restore'&&t.files[0]){
+    try{
+      const d=JSON.parse(await t.files[0].text());
+      if(!Array.isArray(d.items)||!Array.isArray(d.config?.pages)||!d.config.pages.every(p=>TYPES[p.type]))throw 0;
+      const have=new Set(d.config.pages.map(p=>p.id));
+      cfg={...d.config,pages:[...d.config.pages,...cfg.pages.filter(p=>!have.has(p.id))]};saveCfg();
+      d.items.filter(x=>/^[\w-]+$/.test(x.id)&&x.id!=='_config').forEach(saveItem);
+      customize();$('#err').textContent='Backup restored.';
+    }catch{$('#err').textContent='This file is not a ledger backup.'}
+  }
+});
+$('#pager').addEventListener('scroll',()=>{const p=$('#pager'),i=Math.round(p.scrollLeft/p.clientWidth);if(i!==current){current=i;dots()}},{passive:true});
+addEventListener('resize',()=>{$('#pager').scrollLeft=current*$('#pager').clientWidth});
+addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+start();
+</script>
+</body></html>
