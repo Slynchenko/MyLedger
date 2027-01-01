@@ -190,7 +190,6 @@ function nextBirthday(iso){
 const inDays=n=>n===0?'Today':n===1?'Tomorrow':'in '+n+' days';
 const dayName=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'long'});
 const reminders=b=>(b.remind||[b.before||'1 day before']).filter(k=>k in BEFORE).sort((x,y)=>BEFORE[y]-BEFORE[x]);
-const trigger=k=>'TRIGGER:'+(BEFORE[k]?'-P'+BEFORE[k]+'D':'PT0M');
 function ics(list){
   const t=v=>String(v||'').replace(/\\/g,'\\\\').replace(/[;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
   const p=n=>String(n).padStart(2,'0');
@@ -198,15 +197,17 @@ function ics(list){
   const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//My Ledger//Birthdays//EN'];
   list.filter(b=>b.birth).forEach(b=>{
     const d=nextBirthday(b.birth).date, [h,m]=(b.time||'09:00').split(':'), all=reminders(b);
-    // iPhone Calendar shows two alerts per event, so extra reminders go into a second event
-    for(let n=0;n<all.length;n+=2){
-      out.push('BEGIN:VEVENT','UID:'+b.id+(n?'-'+n:'')+'@myledger','DTSTAMP:'+stamp,
-        'DTSTART:'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'T'+h+m+'00','DURATION:PT15M',
-        'RRULE:FREQ=YEARLY'+(b.birth.endsWith('-02-29')?';BYMONTH=2;BYMONTHDAY=-1':''),
-        'SUMMARY:'+t('Birthday: '+b.title),'DESCRIPTION:'+t(b.text));
-      all.slice(n,n+2).forEach(k=>out.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+t('Birthday: '+b.title),trigger(k),'END:VALARM'));
-      out.push('END:VEVENT');
-    }
+    // one event per reminder, on the reminder's own date, so every alert survives the import
+    all.forEach(k=>{
+      const days=BEFORE[k], on=new Date(d.getFullYear(),d.getMonth(),d.getDate()-days);
+      if(new Date(on.getFullYear(),on.getMonth(),on.getDate(),+h,+m)<new Date())on.setFullYear(on.getFullYear()+1);
+      const title=t(days?'Birthday in '+k.replace(' before','')+': '+b.title:'Birthday today: '+b.title);
+      out.push('BEGIN:VEVENT','UID:'+b.id+'-'+days+'@myledger','DTSTAMP:'+stamp,
+        'DTSTART:'+on.getFullYear()+p(on.getMonth()+1)+p(on.getDate())+'T'+h+m+'00','DURATION:PT15M',
+        'RRULE:FREQ=YEARLY'+(!days&&b.birth.endsWith('-02-29')?';BYMONTH=2;BYMONTHDAY=-1':''),
+        'SUMMARY:'+title,'DESCRIPTION:'+t(b.text),
+        'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+title,'TRIGGER:PT0M','END:VALARM','END:VEVENT');
+    });
   });
   out.push('END:VCALENDAR');
   return out.join('\r\n');
