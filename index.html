@@ -130,6 +130,9 @@ const toDeal=(e)=>{const a=num(e.amount),c=e.cur||cfg.dealCur,r=num(cfg.rate)||4
 const total=list=>(list||[]).reduce((s,e)=>s+toDeal(e),0);
 const spent=d=>total(d.expenses);
 const byPerson=d=>{const m=new Map();(d.investors||[]).forEach(x=>m.set(x.who,(m.get(x.who)||0)+toDeal(x)));return[...m]};
+const payer=e=>e.who??(/\((Igor|Alina)\)$/.exec(e.what)?.[1]||'');
+const people=()=>[...new Set(Object.values(items).flatMap(d=>[...(d.expenses||[]).map(payer),...(d.investors||[]).map(x=>x.who)]).filter(Boolean))];
+const whoField=(id,val)=>`<label>Who paid<input id="${id}" list="payers" placeholder="Name" value="${esc(val)}"></label><datalist id="payers">${people().map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`;
 const curSelect=(id,sel)=>`<label>Currency<select id="${id}">${[...new Set(['UAH','USD',cfg.dealCur])].map(c=>`<option ${c===sel?'selected':''}>${c}</option>`).join('')}</select></label>`;
 const invested=d=>num(d.buyPrice)+spent(d);
 const profit=d=>num(d.salePrice)-invested(d);
@@ -283,7 +286,7 @@ const select=(k,label,opts)=>`<label>${label}<select id="f-${k}" data-f="${k}">$
 const area=(k,label,cls='')=>`<label class="${cls}">${label}<textarea id="f-${k}" data-f="${k}">${esc(draft[k])}</textarea></label>`;
 function openSheet(html,tall){const h=$('#sheet');h.className=tall?'tall':'';h.innerHTML=html;h.scrollTop=0;$('#veil').hidden=false}
 function closeSheet(){$('#veil').hidden=true;draft=null;mode=''}
-const expenseForm=()=>`<div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount<input id="x-amt" inputmode="decimal"></label></div><div class="two">${curSelect('x-cur',cfg.billCur)}<label>Date<input id="x-date" type="date" value="${today()}"></label></div><p><button class="soft" data-act="addexp">Add expense</button></p>`;
+const expenseForm=()=>`${whoField('x-who','')}<div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount<input id="x-amt" inputmode="decimal"></label></div><div class="two">${curSelect('x-cur',cfg.billCur)}<label>Date<input id="x-date" type="date" value="${today()}"></label></div><p><button class="soft" data-act="addexp">Add expense</button></p>`;
 const info=rows=>`<dl>${rows.filter(r=>r[1]).map(r=>`<div><dt>${r[0]}</dt><dd>${esc(r[1])}</dd></div>`).join('')}</dl>`;
 function viewItem(id){
   if(!items[id])return closeSheet();
@@ -329,15 +332,25 @@ function editor(){
   openSheet(`<div class="head"><h2>${items[draft.id]?'Edit':'New'} ${TYPES[t][2]}</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div><p id="err" class="danger" role="alert"></p>${f}<div class="actions">${items[draft.id]?'<button class="soft danger" data-act="delete">Delete</button>':'<span></span>'}</div>`,t==='notes');
   if(t==='cars'||t==='houses')expenses();
 }
+let expIndex=0;
+function editExpense(i){
+  mode='exp';expIndex=i;const e=draft.expenses[i];
+  openSheet(`<div class="head"><h2>Expense</h2><button class="soft" data-act="close">Cancel</button><button class="soft main-btn" data-act="save">Save</button></div>${whoField('e-who',payer(e))}<label>What for<input id="e-what" value="${esc(e.what)}"></label><div class="two"><label>Amount<input id="e-amt" inputmode="decimal" value="${esc(e.amount)}"></label>${curSelect('e-cur',e.cur||cfg.dealCur)}</div><label>Date<input id="e-date" type="date" value="${esc(e.date)}"></label>`);
+}
 function expenses(){
   const c=cfg.dealCur;
-  if($('#exp'))$('#exp').innerHTML=draft.expenses.map((e,i)=>`<div class="line"><span>${esc(e.what)}<small style="display:block;color:var(--dim)">${esc(e.date)}</small></span><b>${esc(money(num(e.amount),e.cur||c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')||'<small style="color:var(--dim)">No expenses yet.</small>';
+  const m=new Map();draft.expenses.forEach(e=>m.set(payer(e),(m.get(payer(e))||0)+toDeal(e)));
+  const free=m.has('')&&mode==='view';
+  if($('#exp'))$('#exp').innerHTML=draft.expenses.length?`<div class="stats" style="border-top:0">${[...m].map(([w,v])=>stat(esc(w||'Not specified'),esc(money(v,c)))).join('')}</div>`
+    +(free?`<label>Who paid for all “Not specified”<input id="all-who" list="payers" placeholder="Name"></label><p><button class="soft" data-act="assign">Set payer</button></p>`:'')
+    +draft.expenses.map((e,i)=>`<div class="line"><button style="flex:1;min-width:0;text-align:left;overflow-wrap:anywhere" data-act="${mode==='view'?'editexp':''}" data-i="${i}">${esc(e.what)}<small style="display:block;color:var(--dim)">${esc([payer(e)||'Not specified',e.date].filter(Boolean).join(' · '))}</small></button><b>${esc(money(num(e.amount),e.cur||c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')
+    :'<small style="color:var(--dim)">No expenses yet.</small>';
   sum();
 }
 function sum(){if($('#sum'))$('#sum').innerHTML=stat('Expenses',esc(money(spent(draft),cfg.dealCur)))+stat('Total invested',esc(money(invested(draft),cfg.dealCur)))+stat('Profit',num(draft.salePrice)?signed(profit(draft),cfg.dealCur):'—')}
 function takeExpense(){
   const a=num($('#x-amt')?.value); if(!a)return false;
-  draft.expenses.push({what:$('#x-what').value.trim()||'Expense',amount:a,cur:$('#x-cur').value,date:$('#x-date').value});
+  draft.expenses.push({who:$('#x-who').value.trim(),what:$('#x-what').value.trim()||'Expense',amount:a,cur:$('#x-cur').value,date:$('#x-date').value});
   $('#x-amt').value=$('#x-what').value='';expenses();
   if(mode==='view')saveItem({...draft,updated:Date.now()});
   return true;
@@ -396,8 +409,14 @@ document.addEventListener('click',e=>{
   else if(act==='csv')csv(b.dataset.p);
   else if(act==='cal')save('birthdays.ics',ics(b.dataset.p?ofPage(b.dataset.p):[draft]));
   else if(act==='custom')customize();
-  else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
+  else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan'||mode==='exp')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
   else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
+  else if(act==='editexp')editExpense(+i);
+  else if(act==='assign'){
+    const who=$('#all-who').value.trim(); if(!who)return $('#all-who').focus();
+    draft.expenses.forEach(e=>{if(!payer(e))e.who=who});
+    saveItem({...draft,updated:Date.now()});expenses();
+  }
   else if(act==='addinv'){
     const who=$('#i-who').value.trim(), a=num($('#i-amt').value);
     if(!who)return $('#i-who').focus(); if(!a)return $('#i-amt').focus();
@@ -411,6 +430,10 @@ document.addEventListener('click',e=>{
     if(mode==='view')saveItem({...draft,updated:Date.now()});
   }
   else if(act==='save'){
+    if(mode==='exp'){
+      Object.assign(draft.expenses[expIndex],{who:$('#e-who').value.trim(),what:$('#e-what').value.trim()||'Expense',amount:num($('#e-amt').value),cur:$('#e-cur').value,date:$('#e-date').value});
+      saveItem({...draft,updated:Date.now()});return viewItem(draft.id);
+    }
     if(mode==='plan'){
       const old=[...(draft.plan||[])];
       draft.plan=$('#f-plan').value.split('\n').map(x=>x.trim()).filter(Boolean).map(text=>{const k=old.findIndex(o=>o.text===text);return{text,done:k>=0?old.splice(k,1)[0].done:false}});
