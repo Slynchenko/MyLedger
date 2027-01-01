@@ -119,13 +119,18 @@ const TYPES={notes:['Notes','Ideas and reminders','note'],cars:['Cars','Buy, rep
 const BEFORE={'On the day':0,'1 day before':1,'2 days before':2,'3 days before':3,'1 week before':7,'2 weeks before':14,'1 month before':30};
 const SERVICES=['Electricity','Water','Gas','Heating','Internet','Rent / HOA','Other'];
 const STATUS=['Bought','In repair','For sale','Sold'];
-const defaults=()=>({bd:true,dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
+const defaults=()=>({bd:true,rate:45.22,dealCur:'USD',billCur:'UAH',pages:Object.keys(TYPES).map(t=>({id:t,type:t,title:TYPES[t][0],subtitle:TYPES[t][1],hidden:false}))});
 let cfg=defaults(), items={}, current=0, ui={}, store=null, downloads=null, ready=false;
 
-const money=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c,maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
+const money=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c,currencyDisplay:'narrowSymbol',maximumFractionDigits:2,minimumFractionDigits:0}).format(n);
 const shown=()=>cfg.pages.filter(p=>!p.hidden);
 const ofPage=id=>Object.values(items).filter(i=>i.pageId===id);
-const spent=d=>(d.expenses||[]).reduce((s,e)=>s+num(e.amount),0);
+// entries may be in UAH or USD; totals are shown in the deal currency
+const toDeal=(e)=>{const a=num(e.amount),c=e.cur||cfg.dealCur,r=num(cfg.rate)||45.22;return c===cfg.dealCur?a:c==='UAH'&&cfg.dealCur==='USD'?a/r:c==='USD'&&cfg.dealCur==='UAH'?a*r:a};
+const total=list=>(list||[]).reduce((s,e)=>s+toDeal(e),0);
+const spent=d=>total(d.expenses);
+const byPerson=d=>{const m=new Map();(d.investors||[]).forEach(x=>m.set(x.who,(m.get(x.who)||0)+toDeal(x)));return[...m]};
+const curSelect=(id,sel)=>`<label>Currency<select id="${id}">${[...new Set(['UAH','USD',cfg.dealCur])].map(c=>`<option ${c===sel?'selected':''}>${c}</option>`).join('')}</select></label>`;
 const invested=d=>num(d.buyPrice)+spent(d);
 const profit=d=>num(d.salePrice)-invested(d);
 const signed=(n,c)=>`<span class="${n<0?'neg':'pos'}">${esc(money(n,c))}</span>`;
@@ -154,6 +159,7 @@ function receive(all){
   cfg=_config?JSON.parse(JSON.stringify(_config)):defaults();
   if(!cfg.bd){cfg.bd=true;cfg.pages.push({id:'birthdays',type:'birthdays',title:'Birthdays',subtitle:TYPES.birthdays[1],hidden:false})}
   items=JSON.parse(JSON.stringify(rest));
+  cfg.rate||=45.22;
   ready=true;$('#add').disabled=false;render();
 }
 async function start(){
@@ -277,7 +283,7 @@ const select=(k,label,opts)=>`<label>${label}<select id="f-${k}" data-f="${k}">$
 const area=(k,label,cls='')=>`<label class="${cls}">${label}<textarea id="f-${k}" data-f="${k}">${esc(draft[k])}</textarea></label>`;
 function openSheet(html,tall){const h=$('#sheet');h.className=tall?'tall':'';h.innerHTML=html;h.scrollTop=0;$('#veil').hidden=false}
 function closeSheet(){$('#veil').hidden=true;draft=null;mode=''}
-const expenseForm=()=>`<div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount, ${cfg.dealCur}<input id="x-amt" inputmode="decimal"></label></div><label>Date<input id="x-date" type="date" value="${today()}"></label><p><button class="soft" data-act="addexp">Add expense</button></p>`;
+const expenseForm=()=>`<div class="two"><label>What for<input id="x-what" placeholder="Paint, parts, labor"></label><label>Amount<input id="x-amt" inputmode="decimal"></label></div><div class="two">${curSelect('x-cur',cfg.billCur)}<label>Date<input id="x-date" type="date" value="${today()}"></label></div><p><button class="soft" data-act="addexp">Add expense</button></p>`;
 const info=rows=>`<dl>${rows.filter(r=>r[1]).map(r=>`<div><dt>${r[0]}</dt><dd>${esc(r[1])}</dd></div>`).join('')}</dl>`;
 function viewItem(id){
   if(!items[id])return closeSheet();
@@ -291,7 +297,11 @@ function viewItem(id){
   }
   if(t==='cars'||t==='houses'){
     const c=cfg.dealCur, plan=draft.plan||[], left=plan.filter(x=>!x.done).length;
-    const tabs=`<div class="bar" style="margin:12px 0 0">${['Info','Plan'].map(v=>`<button class="chip ${v===tab?'on':''}" data-act="tab" data-v="${v}">${v}${v==='Plan'&&left?' · '+left:''}</button>`).join('')}</div>`;
+    const tabs=`<div class="bar" style="margin:12px 0 0">${['Info','Investors','Plan'].map(v=>`<button class="chip ${v===tab?'on':''}" data-act="tab" data-v="${v}">${v}${v==='Plan'&&left?' · '+left:''}</button>`).join('')}</div>`;
+    if(tab==='Investors'){
+      const inv=draft.investors||[], people=byPerson(draft), names=[...new Set(Object.values(items).flatMap(d=>(d.investors||[]).map(x=>x.who)))];
+      return openSheet(head(draft.title)+tabs+`<div class="stats" style="border-top:0">${stat('All investments',esc(money(total(inv),c)))}${people.map(([w,v])=>stat(esc(w),esc(money(v,c)))).join('')}</div><div class="box"><h3>Add investment</h3><label>Who<input id="i-who" list="who" placeholder="Name"></label><datalist id="who">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><div class="two"><label>Amount<input id="i-amt" inputmode="decimal"></label>${curSelect('i-cur',cfg.dealCur)}</div><label>Date<input id="i-date" type="date" value="${today()}"></label><p><button class="soft main-btn" data-act="addinv" style="width:100%">Add investment</button></p></div>`+inv.map((x,n)=>`<div class="line"><span>${esc(x.who)}<small style="display:block;color:var(--dim)">${esc(x.date)}</small></span><b>${esc(money(num(x.amount),x.cur||c))}</b><button class="danger" data-act="rminv" data-i="${n}" aria-label="Remove investment">✕</button></div>`).join(''));
+    }
     if(tab==='Plan')return openSheet(head(draft.title)+tabs+(plan.map((x,n)=>`<button class="task ${x.done?'done':''}" data-act="tick" data-i="${n}" aria-pressed="${!!x.done}"><span class="check ${x.done?'on':''}" style="display:grid;place-items:center">${x.done?'✓':''}</span><span>${esc(x.text)}</span></button>`).join('')||'<div class="empty">No tasks yet.<br>Tap “Edit” to write the plan.</div>'));
     openSheet(head(draft.title)+tabs+info([[t==='cars'?'Year, VIN, mileage':'Address, area',draft.detail],['Status',draft.status],['Purchase date',draft.buyDate],['Purchase price',money(num(draft.buyPrice),c)],['Sale price',num(draft.salePrice)?money(num(draft.salePrice),c):''],['Sale date',draft.saleDate]])+note+`<div class="stats" id="sum" style="border-top:0;margin:8px 0 0"></div><div class="box"><h3>Add expense</h3>${expenseForm()}</div><h3>Expenses</h3><div id="exp"></div>`);
     return expenses();
@@ -321,13 +331,13 @@ function editor(){
 }
 function expenses(){
   const c=cfg.dealCur;
-  if($('#exp'))$('#exp').innerHTML=draft.expenses.map((e,i)=>`<div class="line"><span>${esc(e.what)}<small style="display:block;color:var(--dim)">${esc(e.date)}</small></span><b>${esc(money(num(e.amount),c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')||'<small style="color:var(--dim)">No expenses yet.</small>';
+  if($('#exp'))$('#exp').innerHTML=draft.expenses.map((e,i)=>`<div class="line"><span>${esc(e.what)}<small style="display:block;color:var(--dim)">${esc(e.date)}</small></span><b>${esc(money(num(e.amount),e.cur||c))}</b><button class="danger" data-act="rmexp" data-i="${i}" aria-label="Remove expense">✕</button></div>`).join('')||'<small style="color:var(--dim)">No expenses yet.</small>';
   sum();
 }
 function sum(){if($('#sum'))$('#sum').innerHTML=stat('Expenses',esc(money(spent(draft),cfg.dealCur)))+stat('Total invested',esc(money(invested(draft),cfg.dealCur)))+stat('Profit',num(draft.salePrice)?signed(profit(draft),cfg.dealCur):'—')}
 function takeExpense(){
   const a=num($('#x-amt')?.value); if(!a)return false;
-  draft.expenses.push({what:$('#x-what').value.trim()||'Expense',amount:a,date:$('#x-date').value});
+  draft.expenses.push({what:$('#x-what').value.trim()||'Expense',amount:a,cur:$('#x-cur').value,date:$('#x-date').value});
   $('#x-amt').value=$('#x-what').value='';expenses();
   if(mode==='view')saveItem({...draft,updated:Date.now()});
   return true;
@@ -338,7 +348,7 @@ function customize(){
   openSheet(`<div class="head"><h2>Customize</h2><button class="soft" data-act="close">Done</button></div>
   ${cfg.pages.map((p,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="two"><label>Page name<input data-page="${i}" data-k="title" value="${esc(p.title)}"></label><label>Subtitle<input data-page="${i}" data-k="subtitle" value="${esc(p.subtitle)}"></label></div><div class="bar" style="margin:10px 0 0"><button class="chip" data-act="move" data-i="${i}" data-d="-1" ${i?'':'disabled'}>↑ Up</button><button class="chip" data-act="move" data-i="${i}" data-d="1" ${i<cfg.pages.length-1?'':'disabled'}>↓ Down</button><button class="chip" data-act="hide" data-i="${i}">${p.hidden?'Show':'Hide'}</button><button class="chip danger" data-act="rmpage" data-i="${i}">Delete</button></div></div>`).join('')}
   <h3>New page</h3><div class="two"><label>Name<input id="np-name" placeholder="Motorcycles"></label><label>Kind<select id="np-type">${Object.keys(TYPES).map(t=>`<option value="${t}">${TYPES[t][0]}</option>`).join('')}</select></label></div><p><button class="soft" data-act="addpage">Add page</button></p>
-  <h3>Currency</h3><div class="two">${cur('dealCur','Cars and houses')}${cur('billCur','Bills and maintenance')}</div>
+  <h3>Currency</h3><div class="two">${cur('dealCur','Cars and houses')}${cur('billCur','Bills and maintenance')}</div><label>Exchange rate, UAH for 1 USD<input data-cur="rate" inputmode="decimal" value="${esc(cfg.rate)}"></label>
   <h3>Backup</h3><p class="bar"><button class="soft" data-act="backup">Export backup</button></p><label>Restore from a backup file<input type="file" id="restore" accept=".json,application/json"></label><p id="err" class="danger" role="alert"></p>`);
 }
 async function save(filename,data){
@@ -353,8 +363,8 @@ async function save(filename,data){
 }
 function csv(pageId){
   const q=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  const rows=[['Name','Details','Status','Purchase date','Purchase price','Expenses','Total invested','Sale date','Sale price','Profit','Currency']];
-  ofPage(pageId).forEach(d=>rows.push([d.title,d.detail,d.status,d.buyDate,num(d.buyPrice),spent(d),invested(d),d.saleDate,num(d.salePrice),d.status==='Sold'?profit(d):'',cfg.dealCur]));
+  const rows=[['Name','Details','Status','Purchase date','Purchase price','Expenses','Total invested','Sale date','Sale price','Profit','Currency','Investors']];
+  ofPage(pageId).forEach(d=>rows.push([d.title,d.detail,d.status,d.buyDate,num(d.buyPrice),spent(d),invested(d),d.saleDate,num(d.salePrice),d.status==='Sold'?profit(d):'',cfg.dealCur,byPerson(d).map(([w,v])=>w+' '+Math.round(v)).join('; ')]));
   save('deals.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'));
 }
 const lastBackup=()=>{try{return localStorage.getItem('ledger-backup-day')}catch{return null}};
@@ -388,6 +398,13 @@ document.addEventListener('click',e=>{
   else if(act==='custom')customize();
   else if(act==='close'){const note=draft&&cfg.pages.find(x=>x.id===draft.pageId)?.type==='notes';if((mode==='edit'||mode==='plan')&&items[draft.id]&&!note)viewItem(draft.id);else closeSheet()}
   else if(act==='addexp'){if(!takeExpense())$('#x-amt').focus()}
+  else if(act==='addinv'){
+    const who=$('#i-who').value.trim(), a=num($('#i-amt').value);
+    if(!who)return $('#i-who').focus(); if(!a)return $('#i-amt').focus();
+    (draft.investors||=[]).push({who,amount:a,cur:$('#i-cur').value,date:$('#i-date').value});
+    saveItem({...draft,updated:Date.now()});viewItem(draft.id);
+  }
+  else if(act==='rminv'){if(twoTap(b)){draft.investors.splice(+i,1);saveItem({...draft,updated:Date.now()});viewItem(draft.id)}}
   else if(act==='rmexp'){
     if(mode==='view'&&!twoTap(b))return;
     draft.expenses.splice(+i,1);expenses();
@@ -428,9 +445,11 @@ document.addEventListener('change',async e=>{
   if(t.id==='restore'&&t.files[0]){
     try{
       const d=JSON.parse(await t.files[0].text());
-      if(!Array.isArray(d.items)||!Array.isArray(d.config?.pages)||!d.config.pages.every(p=>TYPES[p.type]))throw 0;
-      const have=new Set(d.config.pages.map(p=>p.id));
-      cfg={...d.config,pages:[...d.config.pages,...cfg.pages.filter(p=>!have.has(p.id))]};saveCfg();
+      if(!Array.isArray(d.items)||(d.config&&(!Array.isArray(d.config.pages)||!d.config.pages.every(p=>TYPES[p.type]))))throw 0;
+      if(d.config){
+        const have=new Set(d.config.pages.map(p=>p.id));
+        cfg={rate:cfg.rate,...d.config,pages:[...d.config.pages,...cfg.pages.filter(p=>!have.has(p.id))]};saveCfg();
+      }
       d.items.filter(x=>/^[\w-]+$/.test(x.id)&&x.id!=='_config').forEach(saveItem);
       customize();$('#err').textContent='Backup restored.';
     }catch{$('#err').textContent='This file is not a ledger backup.'}
